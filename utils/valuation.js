@@ -107,7 +107,7 @@ export const calculateValuation = ({
     highValue,
     demandScore,
     fixabilityScore,
-    rating: getStarRating(profit, conditionMultiplier, demandScore),
+    rating: getStarRating(profit, conditionMultiplier, demandScore, fixabilityScore),
     usedMarketData,
     marketSampleSize: usedMarketData ? marketSampleSize : 0,
   };
@@ -115,11 +115,12 @@ export const calculateValuation = ({
 
 // Universal condition scale for items outside the curated category tables — applies to anything.
 export const GENERIC_CONDITIONS = ['Excellent', 'Good', 'Fair', 'Poor'];
+// Relative to the median used listing, which is itself a typical used item: Good ~ the median.
 const GENERIC_CONDITION_MULTIPLIERS = {
-  Excellent: 1.0,
-  Good: 0.85,
-  Fair: 0.55,
-  Poor: 0.25,
+  Excellent: 1.15,
+  Good: 1.0,
+  Fair: 0.75,
+  Poor: 0.45,
 };
 
 /**
@@ -161,7 +162,7 @@ export const calculateGenericValuation = ({
     };
   }
 
-  const conditionMultiplier = GENERIC_CONDITION_MULTIPLIERS[condition] ?? GENERIC_CONDITION_MULTIPLIERS.Fair;
+  const conditionMultiplier = GENERIC_CONDITION_MULTIPLIERS[condition] ?? GENERIC_CONDITION_MULTIPLIERS.Good;
   const marketSignal = marketPrice * MARKET_ASKING_TO_SOLD_FACTOR;
   const estimatedValue = Math.round(marketSignal * conditionMultiplier);
   const postFixValue = estimatedValue;
@@ -222,7 +223,7 @@ export const valuationForItem = (item) => {
  * Determines flip worthiness (0-5 stars) - MUCH STRICTER
  * 5 stars should be rare - only excellent profit opportunities
  */
-const getStarRating = (profit, conditionMultiplier, demandScore) => {
+const getStarRating = (profit, conditionMultiplier, demandScore, fixabilityScore = null) => {
   let stars;
 
   if (profit < 0) {
@@ -245,6 +246,10 @@ const getStarRating = (profit, conditionMultiplier, demandScore) => {
 
   if (demandScore < 4 && stars > 1) {
     stars -= 1; // Low demand = slow sale = risk
+  }
+
+  if (fixabilityScore !== null && fixabilityScore <= 3 && stars > 1) {
+    stars -= 1; // Hard to repair = real chance the fix fails
   }
 
   if (demandScore >= 8 && profit >= 50 && stars < 5) {

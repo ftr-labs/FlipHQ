@@ -6,14 +6,13 @@ import {
   Text,
   Pressable,
   StyleSheet,
-  ImageBackground,
   Modal,
   Animated,
   Easing,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { StatusBar } from 'expo-status-bar';
+import Screen, { GUTTER } from '../components/Screen';
 import { useFocusEffect } from '@react-navigation/native';
 import { clearAllData, getLoggedItems } from '../utils/logManager';
 import { valuationForItem } from '../utils/valuation';
@@ -113,7 +112,7 @@ export default function HomeScreen({ navigation }) {
 
   const shimmerTranslate = shimmerAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [scaleSize(-140), scaleSize(320)],
+    outputRange: [scaleSize(-140), scaleSize(440)],
   });
 
   const glowShadowOpacity = breatheAnim.interpolate({
@@ -131,6 +130,9 @@ export default function HomeScreen({ navigation }) {
       <Pressable style={styles.modalOverlay} onPress={() => setShowInfoModal(false)}>
         <Pressable style={styles.infoCard} onPress={() => {}}>
           <View style={styles.modalHead}>
+            <Text style={styles.infoMeta}>
+              <Text style={{ fontFamily: 'Poppins-SemiBold', color: '#fff' }}>FlipHQ</Text> — built by studioFTR
+            </Text>
             <Pressable
               style={styles.modalCloseIcon}
               onPress={() => setShowInfoModal(false)}
@@ -139,13 +141,7 @@ export default function HomeScreen({ navigation }) {
               <Feather name="x" size={scaleSize(14)} color="#fff" />
             </Pressable>
           </View>
-
-          <View style={styles.infoMetaSection}>
-            <Text style={styles.infoMeta}>
-              <Text style={{ fontFamily: 'Poppins-SemiBold', color: '#fff' }}>FlipHQ</Text> — built by studioFTR
-            </Text>
-            <Text style={styles.infoMeta}>Version 1.2</Text>
-          </View>
+          <Text style={[styles.infoMeta, styles.infoVersion]}>Version 1.2</Text>
 
           <View style={styles.infoDivider} />
 
@@ -211,13 +207,7 @@ export default function HomeScreen({ navigation }) {
   );
 
   return (
-    <ImageBackground
-      source={require('../assets/bg-gradient.jpg')}
-      resizeMode="cover"
-      style={styles.container}
-    >
-      <StatusBar style="light" translucent backgroundColor="transparent" />
-
+    <Screen>
       <View style={styles.content}>
         {/* Header */}
         <View style={styles.header}>
@@ -252,7 +242,7 @@ export default function HomeScreen({ navigation }) {
           {/* Hero: Log Item */}
           <Pressable
             onPress={() => navigation.navigate('Log')}
-            style={({ pressed }) => [pressed && styles.tilePressed]}
+            style={({ pressed }) => [styles.heroPress, pressed && styles.tilePressed]}
           >
             <Animated.View style={[styles.heroShadowWrap, { shadowOpacity: glowShadowOpacity }]}>
               <LinearGradient
@@ -265,14 +255,23 @@ export default function HomeScreen({ navigation }) {
                   <View style={styles.heroIcon}>
                     <Feather name="edit-2" size={scaleSize(22)} color="#001f3f" />
                   </View>
-                  <Text style={styles.heroLabel}>Log Item</Text>
-                  <Text style={styles.heroSub}>Tell us what you found</Text>
+                  <View>
+                    <Text style={styles.heroLabel}>Log Item</Text>
+                    <Text style={styles.heroSub}>Tell us what you found</Text>
+                  </View>
                 </View>
                 <Feather name="chevron-right" size={scaleSize(20)} color="rgba(0,31,63,0.5)" />
                 <Animated.View
                   pointerEvents="none"
                   style={[styles.shimmerBar, { transform: [{ translateX: shimmerTranslate }, { rotate: '12deg' }] }]}
-                />
+                >
+                  <LinearGradient
+                    colors={['rgba(255,255,255,0)', 'rgba(255,255,255,0.6)', 'rgba(255,255,255,0)']}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                </Animated.View>
               </LinearGradient>
             </Animated.View>
           </Pressable>
@@ -290,8 +289,10 @@ export default function HomeScreen({ navigation }) {
               <View style={[styles.tileIcon, { backgroundColor: 'rgba(30,144,255,0.16)' }]}>
                 <Feather name="search" size={scaleSize(17)} color={HUES.blue} />
               </View>
-              <Text style={styles.tileLabel}>Find</Text>
-              <Text style={styles.tileSub}>Scout nearby spots</Text>
+              <View>
+                <Text style={styles.tileLabel}>Find</Text>
+                <Text style={styles.tileSub}>Scout nearby spots</Text>
+              </View>
             </Pressable>
 
             <Pressable
@@ -305,8 +306,10 @@ export default function HomeScreen({ navigation }) {
               <View style={[styles.tileIcon, { backgroundColor: 'rgba(255,105,180,0.16)' }]}>
                 <Feather name="message-circle" size={scaleSize(17)} color={HUES.pink} />
               </View>
-              <Text style={styles.tileLabel}>FlipBot</Text>
-              <Text style={styles.tileSub}>Ask your sidekick</Text>
+              <View>
+                <Text style={styles.tileLabel}>FlipBot</Text>
+                <Text style={styles.tileSub}>Ask your sidekick</Text>
+              </View>
             </Pressable>
           </View>
 
@@ -370,19 +373,16 @@ export default function HomeScreen({ navigation }) {
 
       {renderInfoModal()}
       {renderDeleteModal()}
-    </ImageBackground>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
   content: {
     flex: 1,
-    paddingHorizontal: scaleSize(20),
-    paddingTop: scaleSize(64),
-    paddingBottom: scaleSize(28),
+    paddingHorizontal: GUTTER,
+    paddingTop: scaleSize(12),
+    paddingBottom: scaleSize(12),
   },
   header: {
     flexDirection: 'row',
@@ -437,7 +437,7 @@ const styles = StyleSheet.create({
     fontSize: scaleFont(34),
     fontFamily: 'Poppins-SemiBold',
     color: '#FFD700',
-    lineHeight: scaleFont(36),
+    lineHeight: scaleFont(50),
   },
   ledgerSub: {
     fontSize: scaleFont(12),
@@ -450,9 +450,16 @@ const styles = StyleSheet.create({
     fontFamily: 'Poppins-SemiBold',
   },
   bento: {
+    flex: 1,
     gap: scaleSize(12),
+    marginBottom: scaleSize(16),
+  },
+  heroPress: {
+    flex: 2,
+    minHeight: scaleSize(120),
   },
   heroShadowWrap: {
+    flex: 1,
     borderRadius: scaleSize(20),
     shadowColor: '#FFD700',
     shadowOffset: { width: 0, height: 16 },
@@ -460,6 +467,7 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   heroTile: {
+    flex: 1,
     borderRadius: scaleSize(20),
     padding: scaleSize(20),
     flexDirection: 'row',
@@ -469,6 +477,9 @@ const styles = StyleSheet.create({
   },
   heroLeft: {
     flexShrink: 1,
+    flex: 1,
+    justifyContent: 'space-between',
+    alignSelf: 'stretch',
   },
   heroIcon: {
     width: scaleSize(46),
@@ -477,7 +488,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,31,63,0.14)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: scaleSize(12),
   },
   heroLabel: {
     fontSize: scaleFont(17),
@@ -494,16 +504,18 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: scaleSize(-40),
     left: 0,
-    width: scaleSize(60),
-    height: scaleSize(220),
-    backgroundColor: 'rgba(255,255,255,0.45)',
+    width: scaleSize(90),
+    height: scaleSize(260),
   },
   row2: {
+    flex: 1.05,
+    minHeight: scaleSize(130),
     flexDirection: 'row',
     gap: scaleSize(12),
   },
   midTile: {
     flex: 1,
+    justifyContent: 'space-between',
     backgroundColor: 'rgba(255,255,255,0.045)',
     borderWidth: 1,
     borderRadius: scaleSize(20),
@@ -520,7 +532,6 @@ const styles = StyleSheet.create({
     borderRadius: scaleSize(10),
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: scaleSize(22),
   },
   tileLabel: {
     fontSize: scaleFont(14),
@@ -534,11 +545,14 @@ const styles = StyleSheet.create({
     marginTop: scaleSize(2),
   },
   row3: {
+    flex: 0.8,
+    minHeight: scaleSize(92),
     flexDirection: 'row',
     gap: scaleSize(12),
   },
   smallTile: {
     flex: 1,
+    justifyContent: 'space-between',
     backgroundColor: 'rgba(255,255,255,0.045)',
     borderWidth: 1,
     borderRadius: scaleSize(20),
@@ -556,7 +570,6 @@ const styles = StyleSheet.create({
     borderRadius: scaleSize(9),
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: scaleSize(16),
   },
   smallTileLabel: {
     fontSize: scaleFont(12.5),
@@ -568,8 +581,7 @@ const styles = StyleSheet.create({
     opacity: 0.95,
   },
   ribbon: {
-    marginTop: 'auto',
-    paddingTop: scaleSize(16),
+    paddingTop: scaleSize(4),
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.06)',
   },
@@ -605,8 +617,11 @@ const styles = StyleSheet.create({
   },
   modalHead: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginBottom: scaleSize(8),
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  infoVersion: {
+    marginTop: scaleSize(2),
   },
   modalCloseIcon: {
     width: scaleSize(28),
@@ -616,14 +631,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  infoMetaSection: {
-    marginBottom: scaleSize(18),
-  },
   infoMeta: {
     fontSize: scaleFont(12.5),
     color: 'rgba(255,255,255,0.6)',
     fontFamily: 'Poppins-Regular',
-    marginBottom: scaleSize(2),
   },
   infoDivider: {
     height: 1,

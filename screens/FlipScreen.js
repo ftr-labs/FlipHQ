@@ -4,7 +4,7 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  SafeAreaView,
+
   ScrollView,
   FlatList,
   Modal,
@@ -12,7 +12,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
+import Screen, { ScreenHeader, GUTTER, useBottomInset } from '../components/Screen';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, CommonActions } from '@react-navigation/native';
 import { getLoggedItems, updateItemStatus } from '../utils/logManager';
@@ -29,6 +29,7 @@ const listingChecklist = [
 ];
 
 export default function FlipScreen({ navigation }) {
+  const bottomInset = useBottomInset();
   const [items, setItems] = useState([]);
   const [selectedItem, setSelectedItem] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -170,20 +171,10 @@ export default function FlipScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar style="light" />
-      <View style={styles.header}>
-        <Pressable 
-          onPress={() => navigation.goBack()} 
-          style={styles.backButton}
-        >
-          <Feather name="arrow-left" size={scaleSize(24)} color="#FFD700" />
-        </Pressable>
-        <Text style={styles.title}>Flip Strategist</Text>
-        <View style={{ width: scaleSize(24) }} />
-      </View>
+    <Screen scroll>
+      <ScreenHeader title="Flip Strategist" onBack={() => navigation.goBack()} />
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottomInset + scaleSize(24) }]} showsVerticalScrollIndicator={false}>
         {items.length > 0 && (
           <Pressable style={styles.selectBox} onPress={() => setShowModal(true)}>
             <Feather name="package" size={scaleSize(16)} color="#FFD700" />
@@ -295,34 +286,14 @@ export default function FlipScreen({ navigation }) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#001f3f',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: scaleSize(60),
-    paddingBottom: scaleSize(20),
-    paddingHorizontal: scaleSize(24),
-  },
-  backButton: {
-    padding: scaleSize(4),
-  },
-  title: {
-    fontSize: scaleFont(24),
-    color: '#fff',
-    fontFamily: 'Poppins-SemiBold',
-  },
   content: {
-    paddingBottom: scaleSize(40),
-    paddingHorizontal: scaleSize(24),
+    paddingBottom: scaleSize(32),
+    paddingHorizontal: GUTTER,
   },
   selectBox: {
     flexDirection: 'row',

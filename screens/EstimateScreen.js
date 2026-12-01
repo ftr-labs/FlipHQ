@@ -4,7 +4,7 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  SafeAreaView,
+  ScrollView,
   TextInput,
   Modal,
   KeyboardAvoidingView,
@@ -16,6 +16,45 @@ import { Feather } from '@expo/vector-icons';
 import { saveLoggedItem } from '../utils/logManager';
 import { calculateValuation, calculateGenericValuation, formatMoney } from '../utils/valuation';
 import { scaleFont, scaleSize, getResponsiveValue } from '../utils/responsive';
+import Screen, { ScreenHeader, GUTTER } from '../components/Screen';
+import Stars from '../components/Stars';
+import { humanize } from '../utils/format';
+
+const GENERAL_TOOLS = [
+  { name: 'eBay Sold Listings', url: 'https://www.ebay.com/sch/i.html?LH_Complete=1&LH_Sold=1' },
+  { name: 'WorthPoint', url: 'https://www.worthpoint.com' },
+];
+
+const COLLECTIBLE_TOOLS = {
+  tradingCard: [
+    { name: 'TCGPlayer', url: 'https://www.tcgplayer.com' },
+    { name: 'eBay Sold Listings', url: 'https://www.ebay.com/sch/i.html?_nkw=trading+cards&LH_Complete=1&LH_Sold=1' },
+    { name: 'PSA Price Guide', url: 'https://www.psacard.com/price-guide' },
+  ],
+  coin: [
+    { name: 'PCGS Price Guide', url: 'https://www.pcgs.com/priceguide' },
+    { name: 'NGC Coin Explorer', url: 'https://www.ngccoin.com/coin-explorer' },
+    { name: 'eBay Sold Listings', url: 'https://www.ebay.com/sch/i.html?_nkw=coins&LH_Complete=1&LH_Sold=1' },
+  ],
+  comicBook: [
+    { name: 'GoCollect', url: 'https://gocollect.com' },
+    { name: 'eBay Sold Listings', url: 'https://www.ebay.com/sch/i.html?_nkw=comic+books&LH_Complete=1&LH_Sold=1' },
+    { name: 'CGC Census', url: 'https://www.cgccomics.com/census/' },
+  ],
+  sportsMemorabilia: [
+    { name: 'PSA', url: 'https://www.psacard.com' },
+    { name: 'Heritage Auctions', url: 'https://www.ha.com' },
+    { name: 'eBay Sold Listings', url: 'https://www.ebay.com/sch/i.html?_nkw=sports+memorabilia&LH_Complete=1&LH_Sold=1' },
+  ],
+};
+
+const Row = ({ label, value, valueColor, last }) => (
+  <View style={[styles.row, !last && styles.rowDivider]}>
+    <Text style={styles.rowLabel}>{label}</Text>
+    <Text style={[styles.rowValue, valueColor && { color: valueColor }]}>{value}</Text>
+  </View>
+);
+
 
 export default function EstimateScreen() {
   const route = useRoute();
@@ -40,23 +79,24 @@ export default function EstimateScreen() {
 
   const hasValidParams = isGeneric ? !!condition : !!(subcategory && type);
 
-  // Route params validation guard
+  const resetToHome = () =>
+    navigation.dispatch(
+      CommonActions.reset({
+        index: 0,
+        routes: [{ name: 'Home' }],
+      })
+    );
+
   useEffect(() => {
-    if (!hasValidParams) {
-      setErrorMessage('Missing required information. Returning to home.');
-      setShowErrorModal(true);
-      setTimeout(() => {
-        navigation.dispatch(
-          CommonActions.reset({
-            index: 0,
-            routes: [{ name: 'Home' }],
-          })
-        );
-      }, 2000);
-    }
+    if (hasValidParams) return undefined;
+    setErrorMessage('Missing required information. Returning to home.');
+    setShowErrorModal(true);
+    const timer = setTimeout(() => {
+      navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'Home' }] }));
+    }, 2000);
+    return () => clearTimeout(timer);
   }, [hasValidParams, navigation]);
 
-  // Use shared valuation logic (only if params are valid)
   const valuation = !hasValidParams ? {
     estimatedValue: 0,
     fixCost: 0,
@@ -100,20 +140,13 @@ export default function EstimateScreen() {
     insufficientData,
   } = valuation;
 
-  const flipWorthiness = '⭐'.repeat(rating).padEnd(5, '☆');
-
-  const resetToHome = () =>
-    navigation.dispatch(
-      CommonActions.reset({
-        index: 0,
-        routes: [{ name: 'Home' }],
-      })
-    );
+  const noData = isGeneric && insufficientData;
+  const isCollectible = !isGeneric && category === 'collectibles';
+  const profitColor = profit >= 0 ? '#32CD32' : '#ff6b6b';
 
   const openTool = async (url) => {
     try {
-      const canOpen = await Linking.canOpenURL(url);
-      if (canOpen) {
+      if (await Linking.canOpenURL(url)) {
         await Linking.openURL(url);
       }
     } catch (error) {
@@ -123,54 +156,17 @@ export default function EstimateScreen() {
     }
   };
 
-  const getToolUrl = (toolName, subcategory) => {
-    const urls = {
-      tradingCard: {
-        'TCGPlayer': 'https://www.tcgplayer.com',
-        'eBay Sold Listings': 'https://www.ebay.com/sch/i.html?_nkw=trading+cards&LH_Complete=1&LH_Sold=1',
-        'PSA Price Guide': 'https://www.psacard.com/price-guide',
-      },
-      coin: {
-        'PCGS Price Guide': 'https://www.pcgs.com/priceguide',
-        'NGC Coin Explorer': 'https://www.ngccoin.com/coin-explorer',
-        'eBay Sold': 'https://www.ebay.com/sch/i.html?_nkw=coins&LH_Complete=1&LH_Sold=1',
-      },
-      comicBook: {
-        'GoCollect': 'https://gocollect.com',
-        'eBay Sold': 'https://www.ebay.com/sch/i.html?_nkw=comic+books&LH_Complete=1&LH_Sold=1',
-        'CGC Census': 'https://www.cgccomics.com/census/',
-      },
-      sportsMemorabilia: {
-        'PSA': 'https://www.psacard.com',
-        'Heritage Auctions': 'https://www.ha.com',
-        'eBay Sold': 'https://www.ebay.com/sch/i.html?_nkw=sports+memorabilia&LH_Complete=1&LH_Sold=1',
-      },
-      general: {
-        'eBay Sold Listings (filter by "Sold")': 'https://www.ebay.com/sch/i.html?LH_Complete=1&LH_Sold=1',
-        'WorthPoint': 'https://www.worthpoint.com',
-      },
-    };
-
-    if (urls[subcategory] && urls[subcategory][toolName]) {
-      return urls[subcategory][toolName];
-    }
-    if (urls.general && urls.general[toolName]) {
-      return urls.general[toolName];
-    }
-    return null;
-  };
-
   const handleLog = async () => {
     const finalName = itemName.trim();
     if (!finalName) {
+      setShowNameModal(false);
       setErrorMessage('Please give your item a name.');
       setShowErrorModal(true);
       return;
     }
 
-    const itemToLog = isGeneric ? {
+    const base = {
       name: finalName,
-      isGeneric: true,
       condition,
       estimatedValue,
       fixCost,
@@ -181,306 +177,123 @@ export default function EstimateScreen() {
       marketSampleSize,
       source: source || 'Custom Entry',
       loggedAt: new Date().toISOString(),
-    } : {
-      name: finalName,
-      category,
-      subcategory,
-      condition,
-      type,
-      estimatedValue,
-      fixCost,
-      postFixValue,
-      acquisitionCost,
-      profit, // Save the calculated profit
-      marketPrice,
-      marketSampleSize,
-      source: source || 'Custom Entry',
-      loggedAt: new Date().toISOString(),
     };
 
-    await saveLoggedItem(itemToLog);
+    await saveLoggedItem(isGeneric ? { ...base, isGeneric: true } : { ...base, category, subcategory, type });
     setShowNameModal(false);
     resetToHome();
   };
 
-  return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-          <Feather name="arrow-left" size={scaleSize(24)} color="#FFD700" />
-        </Pressable>
-        <Text style={styles.title}>Valuation</Text>
-          <View style={{ width: scaleSize(24) }} />
+  const onSave = () => {
+    // Manual mode: the user typed this name themselves. Smart mode: it's an AI guess, so let them check it.
+    if (initialItemName && !isGeneric) {
+      handleLog();
+    } else {
+      setShowNameModal(true);
+    }
+  };
+
+  const renderCollectibles = () => (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>Collectibles need a specialist</Text>
+      <Text style={styles.cardBody}>
+        Prices swing too much by grade and edition for a quick estimate. Check recent sold prices here:
+      </Text>
+      <View style={styles.toolList}>
+        {(COLLECTIBLE_TOOLS[subcategory] || GENERAL_TOOLS).map((tool) => (
+          <Pressable
+            key={tool.name}
+            style={({ pressed }) => [styles.toolItem, pressed && { opacity: 0.7 }]}
+            onPress={() => openTool(tool.url)}
+          >
+            <Text style={styles.toolText}>{tool.name}</Text>
+            <Feather name="external-link" size={scaleSize(15)} color="#FFD700" />
+          </Pressable>
+        ))}
+      </View>
+      <Text style={styles.metaText}>{humanize(category)} • {humanize(subcategory)} • {humanize(type)}</Text>
+      {acquisitionCost > 0 && <Text style={styles.metaText}>You paid {formatMoney(acquisitionCost)}</Text>}
+    </View>
+  );
+
+  const renderNoData = () => (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>Not enough market data</Text>
+      <Text style={styles.cardBody}>
+        We couldn't find enough current eBay listings for "{initialItemName}" to price it with confidence.
+        Try describing it more specifically (brand, model), or log it manually if it fits one of the categories.
+      </Text>
+    </View>
+  );
+
+  const renderEstimate = () => (
+    <>
+      <View style={styles.hero}>
+        <Text style={styles.heroLabel}>Estimated profit</Text>
+        <Text style={[styles.heroValue, { color: profitColor }]}>{formatMoney(profit)}</Text>
+        <Text style={styles.heroRange}>
+          Likely {formatMoney(lowProfit)} to {formatMoney(highProfit)}
+        </Text>
+        <Stars rating={rating} />
+        <Text style={styles.heroCaption}>Flip worthiness</Text>
       </View>
 
-      <View style={styles.content}>
-        {isGeneric && insufficientData ? (
-          <View style={styles.card}>
-            <View style={styles.guidanceHeader}>
-              <Text style={styles.guidanceTitle}>Not Enough Market Data</Text>
-            </View>
-            <View style={styles.divider} />
-            <Text style={[styles.infoText, { textAlign: 'center', lineHeight: scaleSize(20) }]}>
-              We couldn't find enough current eBay listings for "{initialItemName}" to price it with any confidence.
-              Try describing it more specifically (brand, model), or log it manually if it fits one of our categories.
-            </Text>
-          </View>
-        ) : category === 'collectibles' ? (
-          <View style={styles.card}>
-            <View style={styles.guidanceHeader}>
-              <Text style={styles.guidanceTitle}>Collectibles Require Specialized Valuation</Text>
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.toolsSection}>
-              <Text style={styles.toolsSectionTitle}>Recommended Valuation Tools</Text>
-              
-              {subcategory === 'tradingCard' && (
-                <View style={styles.toolGroup}>
-                  <View style={styles.toolList}>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('TCGPlayer', 'tradingCard'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>TCGPlayer</Text>
-                    </Pressable>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('eBay Sold Listings', 'tradingCard'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>eBay Sold Listings</Text>
-                    </Pressable>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('PSA Price Guide', 'tradingCard'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>PSA Price Guide</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              )}
-
-              {subcategory === 'coin' && (
-                <View style={styles.toolGroup}>
-                  <View style={styles.toolList}>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('PCGS Price Guide', 'coin'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>PCGS Price Guide</Text>
-                    </Pressable>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('NGC Coin Explorer', 'coin'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>NGC Coin Explorer</Text>
-                    </Pressable>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('eBay Sold', 'coin'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>eBay Sold</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              )}
-
-              {subcategory === 'comicBook' && (
-                <View style={styles.toolGroup}>
-                  <View style={styles.toolList}>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('GoCollect', 'comicBook'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>GoCollect</Text>
-                    </Pressable>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('eBay Sold', 'comicBook'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>eBay Sold</Text>
-                    </Pressable>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('CGC Census', 'comicBook'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>CGC Census</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              )}
-
-              {subcategory === 'sportsMemorabilia' && (
-                <View style={styles.toolGroup}>
-                  <View style={styles.toolList}>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('PSA', 'sportsMemorabilia'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>PSA</Text>
-                    </Pressable>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('Heritage Auctions', 'sportsMemorabilia'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>Heritage Auctions</Text>
-                    </Pressable>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('eBay Sold', 'sportsMemorabilia'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>eBay Sold</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              )}
-
-              {!['tradingCard', 'coin', 'comicBook', 'sportsMemorabilia'].includes(subcategory) && (
-                <View style={styles.toolGroup}>
-                  <View style={styles.toolList}>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('eBay Sold Listings (filter by "Sold")', 'general'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>eBay Sold Listings (filter by "Sold")</Text>
-                    </Pressable>
-                    <Pressable 
-                      style={styles.toolItem}
-                      onPress={() => openTool(getToolUrl('WorthPoint', 'general'))}
-                    >
-                      <Feather name="external-link" size={scaleSize(14)} color="#FFD700" />
-                      <Text style={styles.toolText}>WorthPoint</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              )}
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.infoRow}>
-              <Feather name="tag" size={scaleSize(14)} color="rgba(255,255,255,0.4)" />
-              <Text style={styles.infoText}>{category} • {subcategory} • {type}</Text>
-            </View>
-            {acquisitionCost > 0 && (
-              <View style={[styles.infoRow, { marginTop: scaleSize(8) }]}>
-                <Feather name="dollar-sign" size={scaleSize(14)} color="rgba(255,255,255,0.4)" />
-                <Text style={styles.infoText}>Acquisition Cost: ${acquisitionCost}</Text>
-              </View>
-            )}
-          </View>
+      <View style={styles.card}>
+        {isGeneric ? (
+          <>
+            <Row label="Est. resale value" value={formatMoney(postFixValue)} />
+            <Row label="You paid" value={formatMoney(Number(acquisitionCost) || 0)} />
+            <Row label="Condition" value={condition} />
+            <Row label="Live comps found" value={`${usedSampleSize} listings`} last />
+          </>
         ) : (
           <>
-            <View style={styles.card}>
-              <View style={styles.ratingSection}>
-                <Text style={styles.ratingTitle}>Flip Worthiness</Text>
-                <Text style={styles.ratingStars}>{flipWorthiness}</Text>
-              </View>
-
-              <View style={styles.divider} />
-
-              <View style={styles.detailsGrid}>
-                <View style={styles.detailItem}>
-                  <Text style={styles.detailLabel}>Est. Profit Range</Text>
-                  <Text style={[styles.detailValue, { color: lowProfit >= 0 ? '#32CD32' : '#ff4444' }]}>
-                    {formatMoney(lowProfit)} – {formatMoney(highProfit)}
-                  </Text>
-                </View>
-                {isGeneric ? (
-                  <>
-                    <View style={styles.detailItem}>
-                      <Text style={styles.detailLabel}>Comps Found</Text>
-                      <Text style={styles.detailValue}>{usedSampleSize} listings</Text>
-                    </View>
-                    <View style={styles.detailItem}>
-                      <Text style={styles.detailLabel}>Condition</Text>
-                      <Text style={styles.detailValue}>{condition}</Text>
-                    </View>
-                    <View style={styles.detailItem}>
-                      <Text style={styles.detailLabel}>Est. Value</Text>
-                      <Text style={styles.detailValue}>${postFixValue}</Text>
-                    </View>
-                  </>
-                ) : (
-                  <>
-                    <View style={styles.detailItem}>
-                      <Text style={styles.detailLabel}>Market Demand</Text>
-                      <Text style={styles.detailValue}>{demandScore}/10</Text>
-                    </View>
-                    <View style={styles.detailItem}>
-                      <Text style={styles.detailLabel}>Fixability</Text>
-                      <Text style={styles.detailValue}>{fixabilityScore}/10</Text>
-                    </View>
-                    <View style={styles.detailItem}>
-                      <Text style={styles.detailLabel}>Post-Fix Value</Text>
-                      <Text style={styles.detailValue}>${postFixValue}</Text>
-                    </View>
-                  </>
-                )}
-              </View>
-
-              <View style={styles.divider} />
-
-              <View style={styles.infoRow}>
-                <Feather name="tag" size={scaleSize(14)} color="rgba(255,255,255,0.4)" />
-                <Text style={styles.infoText}>
-                  {isGeneric ? `AI Classified • ${condition}` : `${category} • ${subcategory} • ${type}`}
-                </Text>
-              </View>
-              {acquisitionCost > 0 && (
-                <View style={[styles.infoRow, { marginTop: scaleSize(8) }]}>
-                  <Feather name="dollar-sign" size={scaleSize(14)} color="rgba(255,255,255,0.4)" />
-                  <Text style={styles.infoText}>Acquisition Cost: ${acquisitionCost}</Text>
-                </View>
-              )}
-            </View>
-
-            <Text style={styles.disclosureText}>
-              {usedMarketData
-                ? `These are rough numbers, partially informed by ${usedSampleSize} current eBay listing${usedSampleSize === 1 ? '' : 's'} for similar items. Always research current market prices before making purchase decisions.`
-                : 'Valuations are estimates based on market data and may vary. Always research current market prices before making purchase decisions.'}
-            </Text>
+            <Row label="Value once fixed" value={formatMoney(postFixValue)} />
+            <Row label="Value as-is" value={formatMoney(estimatedValue)} />
+            <Row label="Est. fix cost" value={formatMoney(fixCost)} />
+            <Row label="You paid" value={formatMoney(Number(acquisitionCost) || 0)} />
+            <Row label="Market demand" value={`${demandScore}/10`} />
+            <Row label="Fixability" value={`${fixabilityScore}/10`} last />
           </>
         )}
+      </View>
 
-        <View style={styles.buttonContainer}>
-          {!(isGeneric && insufficientData) && (
-            <Pressable
-              style={styles.logBtn}
-              onPress={() => {
-                // Manual mode: the user already typed this name themselves, no need to re-confirm.
-                // Smart mode: the name is an AI guess, so give them a chance to check/edit it first.
-                if (initialItemName && !isGeneric) {
-                  handleLog();
-                } else {
-                  setShowNameModal(true);
-                }
-              }}
-            >
-              <Text style={styles.logBtnText}>Save to Inventory</Text>
-            </Pressable>
-          )}
-          <Pressable
-            style={styles.ditchBtn}
-            onPress={isGeneric && insufficientData ? () => navigation.goBack() : resetToHome}
-          >
-            <Text style={styles.ditchBtnText}>{isGeneric && insufficientData ? 'Go Back & Retry' : 'Ditch It'}</Text>
+      <Text style={styles.disclosureText}>
+        {usedMarketData
+          ? `Rough numbers, informed by ${usedSampleSize} current eBay listing${usedSampleSize === 1 ? '' : 's'}. Profit is before selling fees and shipping. Always check current prices before you buy.`
+          : 'Rough estimates from typical resale prices. Profit is before selling fees and shipping. Always check current prices before you buy.'}
+      </Text>
+    </>
+  );
+
+  return (
+    <Screen>
+      <ScreenHeader title="Valuation" onBack={() => navigation.goBack()} />
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {isGeneric && initialItemName ? (
+          <View style={styles.itemBlock}>
+            <Text style={styles.itemEyebrow}>We read this as</Text>
+            <Text style={styles.itemTitle} numberOfLines={2}>{initialItemName}</Text>
+          </View>
+        ) : null}
+
+        {noData ? renderNoData() : isCollectible ? renderCollectibles() : renderEstimate()}
+      </ScrollView>
+
+      <View style={styles.footer}>
+        {!noData && (
+          <Pressable style={({ pressed }) => [styles.logBtn, pressed && { opacity: 0.9 }]} onPress={onSave}>
+            <Text style={styles.logBtnText}>Save to Inventory</Text>
           </Pressable>
-        </View>
+        )}
+        <Pressable style={styles.ditchBtn} onPress={noData ? () => navigation.goBack() : resetToHome}>
+          <Text style={styles.ditchBtnText}>{noData ? 'Go Back & Retry' : 'Ditch It'}</Text>
+        </Pressable>
       </View>
 
       <Modal
@@ -489,7 +302,7 @@ export default function EstimateScreen() {
         animationType="fade"
         onRequestClose={() => setShowNameModal(false)}
       >
-        <KeyboardAvoidingView 
+        <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
         >
@@ -506,14 +319,14 @@ export default function EstimateScreen() {
               keyboardAppearance="dark"
             />
             <View style={styles.modalButtons}>
-              <Pressable 
-                style={[styles.modalBtn, styles.modalCancelBtn]} 
+              <Pressable
+                style={[styles.modalBtn, styles.modalCancelBtn]}
                 onPress={() => setShowNameModal(false)}
               >
                 <Text style={styles.modalBtnText}>Cancel</Text>
               </Pressable>
-              <Pressable 
-                style={[styles.modalBtn, styles.modalSaveBtn]} 
+              <Pressable
+                style={[styles.modalBtn, styles.modalSaveBtn]}
                 onPress={handleLog}
               >
                 <Text style={[styles.modalBtnText, { color: '#001f3f' }]}>Save</Text>
@@ -523,7 +336,6 @@ export default function EstimateScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Error Modal */}
       <Modal
         visible={showErrorModal}
         transparent
@@ -537,7 +349,7 @@ export default function EstimateScreen() {
             </View>
             <Text style={styles.modalTitle}>Error</Text>
             <Text style={styles.modalSubtitle}>{errorMessage}</Text>
-            <Pressable 
+            <Pressable
               style={[styles.modalBtn, styles.modalCancelBtn]}
               onPress={() => setShowErrorModal(false)}
             >
@@ -546,108 +358,168 @@ export default function EstimateScreen() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  scroll: {
     flex: 1,
-    backgroundColor: '#001f3f',
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: scaleSize(60),
+  scrollContent: {
+    paddingHorizontal: GUTTER,
+    paddingTop: scaleSize(4),
     paddingBottom: scaleSize(20),
-    paddingHorizontal: scaleSize(24),
+    gap: scaleSize(16),
   },
-  backButton: {
-    padding: scaleSize(4),
+  itemBlock: {
+    gap: scaleSize(2),
   },
-  title: {
-    color: '#fff',
-    fontSize: scaleFont(24),
-    fontFamily: 'Poppins-SemiBold',
-  },
-  content: {
-    flex: 1,
-    paddingHorizontal: scaleSize(24),
-    justifyContent: 'center',
-  },
-  card: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderRadius: scaleSize(24),
-    padding: scaleSize(24),
-    borderWidth: 1,
-    borderColor: 'rgba(255,215,0,0.2)',
-    marginBottom: scaleSize(40),
-  },
-  ratingSection: {
-    alignItems: 'center',
-    marginBottom: scaleSize(20),
-  },
-  ratingTitle: {
-    color: 'rgba(255,255,255,0.5)',
-    fontSize: scaleFont(14),
+  itemEyebrow: {
+    color: 'rgba(255,255,255,0.42)',
+    fontSize: scaleFont(11),
     fontFamily: 'Poppins-SemiBold',
     textTransform: 'uppercase',
-    letterSpacing: 1,
-    marginBottom: scaleSize(8),
+    letterSpacing: 0.8,
   },
-  ratingStars: {
-    fontSize: scaleFont(32),
-    letterSpacing: 4,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    marginVertical: scaleSize(20),
-  },
-  detailsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-  },
-  detailItem: {
-    width: '48%',
-    marginBottom: scaleSize(20),
-  },
-  detailLabel: {
-    color: 'rgba(255,255,255,0.4)',
-    fontSize: scaleFont(12),
-    fontFamily: 'Poppins-Regular',
-    marginBottom: scaleSize(4),
-  },
-  detailValue: {
+  itemTitle: {
     color: '#fff',
     fontSize: scaleFont(20),
     fontFamily: 'Poppins-SemiBold',
   },
-  infoRow: {
+  hero: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.045)',
+    borderRadius: scaleSize(20),
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+    paddingVertical: scaleSize(24),
+    paddingHorizontal: scaleSize(16),
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    elevation: 4,
+  },
+  heroLabel: {
+    color: 'rgba(255,255,255,0.42)',
+    fontSize: scaleFont(11),
+    fontFamily: 'Poppins-SemiBold',
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+  },
+  heroValue: {
+    fontSize: scaleFont(48),
+    lineHeight: scaleFont(70),
+    fontFamily: 'Poppins-SemiBold',
+    marginTop: scaleSize(2),
+  },
+  heroRange: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: scaleFont(13),
+    fontFamily: 'Poppins-Regular',
+    marginBottom: scaleSize(16),
+  },
+
+  heroCaption: {
+    color: 'rgba(255,255,255,0.42)',
+    fontSize: scaleFont(11),
+    fontFamily: 'Poppins-Regular',
+    marginTop: scaleSize(6),
+  },
+  card: {
+    backgroundColor: 'rgba(255,255,255,0.045)',
+    borderRadius: scaleSize(20),
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+    paddingHorizontal: scaleSize(18),
+    paddingVertical: scaleSize(6),
+  },
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: scaleSize(8),
+    justifyContent: 'space-between',
+    paddingVertical: scaleSize(13),
+    gap: scaleSize(12),
   },
-  infoText: {
-    color: 'rgba(255,255,255,0.4)',
-    fontSize: scaleFont(12),
+  rowDivider: {
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.07)',
+  },
+  rowLabel: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: scaleFont(14),
     fontFamily: 'Poppins-Regular',
   },
-  buttonContainer: {
-    gap: scaleSize(16),
+  rowValue: {
+    color: '#fff',
+    fontSize: scaleFont(15),
+    fontFamily: 'Poppins-SemiBold',
+  },
+  cardTitle: {
+    color: '#fff',
+    fontSize: scaleFont(18),
+    fontFamily: 'Poppins-SemiBold',
+    marginTop: scaleSize(14),
+    marginBottom: scaleSize(6),
+  },
+  cardBody: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: scaleFont(14),
+    fontFamily: 'Poppins-Regular',
+    lineHeight: scaleSize(21),
+    marginBottom: scaleSize(14),
+  },
+  toolList: {
+    gap: scaleSize(8),
+    marginBottom: scaleSize(14),
+  },
+  toolItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    paddingVertical: scaleSize(13),
+    paddingHorizontal: scaleSize(14),
+    borderRadius: scaleSize(12),
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+  },
+  toolText: {
+    color: '#fff',
+    fontSize: scaleFont(14),
+    fontFamily: 'Poppins-Regular',
+  },
+  metaText: {
+    color: 'rgba(255,255,255,0.42)',
+    fontSize: scaleFont(12),
+    fontFamily: 'Poppins-Regular',
+    marginBottom: scaleSize(10),
+  },
+  disclosureText: {
+    color: 'rgba(255,255,255,0.35)',
+    fontSize: scaleFont(11),
+    fontFamily: 'Poppins-Regular',
+    textAlign: 'center',
+    lineHeight: scaleSize(16),
+    paddingHorizontal: scaleSize(8),
+  },
+  footer: {
+    paddingHorizontal: GUTTER,
+    paddingTop: scaleSize(12),
+    paddingBottom: scaleSize(8),
+    gap: scaleSize(4),
   },
   logBtn: {
     backgroundColor: '#FFD700',
     paddingVertical: scaleSize(16),
-    borderRadius: scaleSize(12),
+    borderRadius: scaleSize(14),
     alignItems: 'center',
     shadowColor: '#FFD700',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.35,
+    shadowRadius: 14,
+    elevation: 6,
   },
   logBtnText: {
     color: '#001f3f',
@@ -655,11 +527,11 @@ const styles = StyleSheet.create({
     fontSize: scaleFont(16),
   },
   ditchBtn: {
-    paddingVertical: scaleSize(16),
+    paddingVertical: scaleSize(12),
     alignItems: 'center',
   },
   ditchBtnText: {
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(255,255,255,0.5)',
     fontFamily: 'Poppins-SemiBold',
     fontSize: scaleFont(14),
   },
@@ -672,8 +544,8 @@ const styles = StyleSheet.create({
   },
   modalContent: {
     backgroundColor: '#001a35',
-    borderRadius: scaleSize(24),
-    padding: scaleSize(24),
+    borderRadius: scaleSize(22),
+    padding: scaleSize(22),
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
     width: '100%',
@@ -737,59 +609,5 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontFamily: 'Poppins-SemiBold',
     fontSize: scaleFont(14),
-  },
-  disclosureText: {
-    color: 'rgba(255,255,255,0.3)',
-    fontSize: scaleFont(11),
-    fontFamily: 'Poppins-Regular',
-    fontStyle: 'italic',
-    textAlign: 'center',
-    marginBottom: scaleSize(24),
-    lineHeight: scaleSize(16),
-    paddingHorizontal: scaleSize(16),
-  },
-  guidanceHeader: {
-    alignItems: 'center',
-    marginBottom: scaleSize(20),
-    paddingTop: scaleSize(24),
-  },
-  guidanceTitle: {
-    color: '#fff',
-    fontSize: scaleFont(20),
-    fontFamily: 'Poppins-SemiBold',
-    textAlign: 'center',
-    marginBottom: scaleSize(12),
-    marginTop: 0,
-    paddingHorizontal: scaleSize(8),
-  },
-  toolsSection: {
-    marginTop: scaleSize(8),
-  },
-  toolsSectionTitle: {
-    color: '#FFD700',
-    fontSize: scaleFont(16),
-    fontFamily: 'Poppins-SemiBold',
-    marginBottom: scaleSize(16),
-  },
-  toolGroup: {
-    marginBottom: scaleSize(20),
-  },
-  toolList: {
-    gap: scaleSize(10),
-  },
-  toolItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    padding: scaleSize(12),
-    borderRadius: scaleSize(10),
-    gap: scaleSize(10),
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
-  },
-  toolText: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: scaleFont(13),
-    fontFamily: 'Poppins-Regular',
   },
 });

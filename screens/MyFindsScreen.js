@@ -5,11 +5,12 @@ import {
   FlatList,
   StyleSheet,
   Pressable,
-  SafeAreaView,
+
   Linking,
   Modal,
 } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
+import Screen, { ScreenHeader, GUTTER, useBottomInset } from '../components/Screen';
+import { humanize } from '../utils/format';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { 
@@ -41,6 +42,7 @@ const getItemFinancials = (item) => {
 };
 
 export default function MyFindsScreen({ navigation }) {
+  const bottomInset = useBottomInset();
   const [activeTab, setActiveTab] = useState('inventory'); // 'inventory' or 'leads'
   const [inventory, setInventory] = useState([]);
   const [leads, setLeads] = useState([]);
@@ -148,7 +150,7 @@ export default function MyFindsScreen({ navigation }) {
         <View style={styles.cardHeader}>
           <View style={styles.cardTitleContainer}>
             <Text style={styles.itemName} numberOfLines={1} ellipsizeMode="tail">{item.name}</Text>
-            <Text style={styles.itemCategory}>{item.isGeneric ? item.condition : `${item.category} • ${item.subcategory}`}</Text>
+            <Text style={styles.itemCategory}>{item.isGeneric ? item.condition : `${humanize(item.category)} • ${humanize(item.subcategory)}`}</Text>
           </View>
           <Pressable 
             onPress={() => handleToggleStatus(item)}
@@ -215,16 +217,8 @@ export default function MyFindsScreen({ navigation }) {
   );
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar style="light" />
-      
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-          <Feather name="arrow-left" size={scaleSize(24)} color="#FFD700" />
-        </Pressable>
-        <Text style={styles.title}>My Finds</Text>
-        <View style={{ width: scaleSize(24) }} />
-      </View>
+    <Screen scroll>
+      <ScreenHeader title="My Finds" onBack={() => navigation.goBack()} />
 
       <View style={styles.tabContainer}>
         <Pressable 
@@ -259,7 +253,7 @@ export default function MyFindsScreen({ navigation }) {
         data={activeTab === 'inventory' ? inventory : leads}
         keyExtractor={(item) => item.id}
         renderItem={activeTab === 'inventory' ? renderInventoryItem : renderLeadItem}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset + scaleSize(24) }]}
         ListHeaderComponent={
           activeTab === 'inventory' && inventory.length > 0 ? (
             <View style={styles.disclosureContainer}>
@@ -370,35 +364,15 @@ export default function MyFindsScreen({ navigation }) {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#001f3f',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: scaleSize(60),
-    paddingBottom: scaleSize(20),
-    paddingHorizontal: scaleSize(24),
-  },
-  backButton: {
-    padding: scaleSize(4),
-  },
-  title: {
-    color: '#fff',
-    fontSize: scaleFont(24),
-    fontFamily: 'Poppins-SemiBold',
-  },
   tabContainer: {
     flexDirection: 'row',
     backgroundColor: 'rgba(255,255,255,0.05)',
-    marginHorizontal: scaleSize(24),
+    marginHorizontal: GUTTER,
     borderRadius: scaleSize(12),
     padding: scaleSize(4),
     marginBottom: scaleSize(20),
@@ -423,7 +397,7 @@ const styles = StyleSheet.create({
   statsHeader: {
     flexDirection: 'row',
     backgroundColor: 'rgba(255,215,0,0.05)',
-    marginHorizontal: scaleSize(24),
+    marginHorizontal: GUTTER,
     borderRadius: scaleSize(18),
     padding: scaleSize(20),
     marginBottom: scaleSize(20),
@@ -451,8 +425,8 @@ const styles = StyleSheet.create({
     marginHorizontal: scaleSize(10),
   },
   listContent: {
-    paddingHorizontal: scaleSize(24),
-    paddingBottom: scaleSize(100),
+    paddingHorizontal: GUTTER,
+    paddingBottom: scaleSize(32),
   },
   card: {
     backgroundColor: 'rgba(255,255,255,0.05)',

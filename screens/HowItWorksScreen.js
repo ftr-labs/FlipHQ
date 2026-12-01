@@ -5,11 +5,10 @@ import {
   Text, 
   StyleSheet, 
   ScrollView, 
-  SafeAreaView, 
   Pressable 
 } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
 import { Feather } from '@expo/vector-icons';
+import Screen, { ScreenHeader, GUTTER, useBottomInset } from '../components/Screen';
 import { CommonActions } from '@react-navigation/native';
 import { scaleFont, scaleSize } from '../utils/responsive';
 
@@ -24,7 +23,7 @@ const steps = [
     title: 'LOG + VALUE',
     icon: 'edit-2',
     color: '#FFD700',
-    body: 'Spotted something? Log it instantly. Pick a category and we’ll tell you what it\'s worth now vs. after a fix with real market ranges.',
+    body: 'Spotted something? Just describe it in plain words. We check live eBay listings and tell you what it\'s worth and what you could make. Prefer to pick a category yourself? That works too.',
   },
   {
     title: 'FIX',
@@ -50,37 +49,23 @@ const steps = [
     color: '#FF69B4',
     body: 'Your AI sidekick. Get sassy advice, deep-dive valuations, and strategic tips to help you make the most of every find.',
   },
-  {
-    title: 'SECURE',
-    icon: 'shield',
-    color: '#00FA9A',
-    body: 'No accounts. No ads. Your inventory, finds, and history stay privately on your phone. To answer you, FlipBot, Log, and Find send only what you type or where you are, and we never store it or link it to you. Delete the app and your info is gone forever.',
-  },
 ];
 
 export default function HowItWorksScreen({ navigation }) {
+  const bottomInset = useBottomInset();
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar style="light" />
-      
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-          <Feather name="arrow-left" size={scaleSize(24)} color="#FFD700" />
-        </Pressable>
-        <Text style={styles.headerTitle}>Hustle Roadmap</Text>
-        <View style={{ width: scaleSize(24) }} />
-      </View>
+    <Screen scroll>
+      <ScreenHeader title="Hustle Roadmap" onBack={() => navigation.goBack()} />
 
       <ScrollView 
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomInset + scaleSize(24) }]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.pipelineContainer}>
-          {/* Vertical Line */}
-          <View style={styles.verticalLine} />
 
           {steps.map((step, index) => (
             <View key={index} style={styles.stepWrapper}>
+              {index < steps.length - 1 && <View style={styles.connector} />}
               {/* Dot / Icon */}
               <View style={[styles.iconCircle, { borderColor: step.color }]}>
                 <Feather name={step.icon} size={scaleSize(18)} color={step.color} />
@@ -112,46 +97,26 @@ export default function HowItWorksScreen({ navigation }) {
           </Pressable>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#001f3f',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: scaleSize(24),
-    paddingVertical: scaleSize(20),
-  },
-  backButton: {
-    padding: scaleSize(4),
-  },
-  headerTitle: {
-    color: '#fff',
-    fontSize: scaleFont(20),
-    fontFamily: 'Poppins-SemiBold',
-  },
   scrollContent: {
-    paddingHorizontal: scaleSize(24),
-    paddingTop: scaleSize(20),
-    paddingBottom: scaleSize(60),
+    paddingHorizontal: GUTTER,
+    paddingTop: scaleSize(8),
+    paddingBottom: scaleSize(32),
   },
   pipelineContainer: {
     position: 'relative',
-    paddingLeft: scaleSize(20),
   },
-  verticalLine: {
+  connector: {
     position: 'absolute',
     left: scaleSize(19),
-    top: 0,
-    bottom: scaleSize(40),
+    top: scaleSize(44),
+    bottom: -scaleSize(28),
     width: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
   stepWrapper: {
     flexDirection: 'row',

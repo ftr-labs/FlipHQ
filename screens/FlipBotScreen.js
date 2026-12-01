@@ -4,7 +4,7 @@ import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
+
   Pressable,
   TextInput,
   FlatList,
@@ -12,8 +12,8 @@ import {
   Platform,
   Animated,
 } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
 import { Feather } from '@expo/vector-icons';
+import Screen, { ScreenHeader, GUTTER } from '../components/Screen';
 import { sendMessageToFlipBot } from '../utils/aiService';
 import { scaleFont, scaleSize } from '../utils/responsive';
 
@@ -209,6 +209,11 @@ export default function FlipBotScreen({ navigation }) {
 
     return (
       <View style={[styles.messageWrapper, isUser && styles.userMessageWrapper]}>
+        {!isUser && (
+          <View style={styles.botIconContainer}>
+            <Feather name="message-circle" size={scaleSize(14)} color="#FFD700" />
+          </View>
+        )}
         <View style={[
           styles.messageBubble,
           isUser ? styles.userBubble : styles.assistantBubble,
@@ -225,39 +230,13 @@ export default function FlipBotScreen({ navigation }) {
             />
           )}
         </View>
-        {!isUser && (
-          <View style={styles.botIconContainer}>
-            <Feather name="message-circle" size={scaleSize(14)} color="#FFD700" />
-          </View>
-        )}
       </View>
     );
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar style="light" />
-      
-      <View style={styles.header}>
-        <Pressable 
-          onPress={() => navigation.goBack()} 
-          style={styles.backButton}
-        >
-          <Feather name="arrow-left" size={scaleSize(24)} color="#FFD700" />
-        </Pressable>
-        <View style={styles.headerCenter}>
-          <Text style={styles.title}>FlipBot</Text>
-          <Text 
-            style={styles.subtitle}
-            numberOfLines={1}
-            adjustsFontSizeToFit={true}
-            minimumFontScale={0.7}
-          >
-            Your AI Sidekick
-          </Text>
-        </View>
-        <View style={styles.headerSpacer} />
-      </View>
+    <Screen>
+      <ScreenHeader title="FlipBot" subtitle="Your AI Sidekick" onBack={() => navigation.goBack()} />
 
       <KeyboardAvoidingView 
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -323,52 +302,18 @@ export default function FlipBotScreen({ navigation }) {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#001f3f',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: scaleSize(24),
-    paddingTop: scaleSize(60),
-    paddingBottom: scaleSize(20),
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.05)',
-  },
-  backButton: {
-    padding: scaleSize(4),
-  },
-  headerCenter: {
-    alignItems: 'center',
-  },
-  headerSpacer: {
-    width: scaleSize(36),
-  },
-  title: {
-    color: '#fff',
-    fontSize: scaleFont(24),
-    fontFamily: 'Poppins-SemiBold',
-  },
-  subtitle: {
-    color: 'rgba(255,255,255,0.4)',
-    fontSize: scaleFont(12),
-    fontFamily: 'Poppins-Regular',
-    marginTop: scaleSize(2),
-  },
   chatContainer: {
     flex: 1,
   },
   messagesList: {
-    paddingHorizontal: scaleSize(24),
-    paddingTop: scaleSize(20),
-    paddingBottom: scaleSize(20),
+    paddingHorizontal: GUTTER,
+    paddingTop: scaleSize(8),
+    paddingBottom: scaleSize(16),
   },
   messageWrapper: {
     flexDirection: 'row',
@@ -415,7 +360,9 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.9)',
   },
   botIconContainer: {
-    marginLeft: scaleSize(8),
+    marginRight: scaleSize(8),
+    alignSelf: 'flex-end',
+    marginBottom: scaleSize(10),
     width: scaleSize(20),
     height: scaleSize(20),
     alignItems: 'center',
@@ -428,10 +375,9 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    paddingHorizontal: scaleSize(24),
-    paddingVertical: Platform.OS === 'ios' ? scaleSize(12) : scaleSize(16),
-    paddingBottom: Platform.OS === 'ios' ? scaleSize(12) : scaleSize(16),
-    backgroundColor: '#001a35',
+    paddingHorizontal: GUTTER,
+    paddingVertical: scaleSize(12),
+    backgroundColor: 'rgba(255,255,255,0.03)',
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.05)',
     gap: scaleSize(12),

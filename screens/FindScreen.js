@@ -4,14 +4,14 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  SafeAreaView,
+
   FlatList,
   Linking,
   ActivityIndicator,
 } from 'react-native';
 import * as Location from 'expo-location';
 import { Feather } from '@expo/vector-icons';
-import { StatusBar } from 'expo-status-bar';
+import Screen, { ScreenHeader, GUTTER, useBottomInset } from '../components/Screen';
 import { useFocusEffect } from '@react-navigation/native';
 
 import { SUPABASE_FUNCTIONS_URL, APP_SHARED_SECRET } from '@env';
@@ -29,6 +29,7 @@ import { scaleFont, scaleSize } from '../utils/responsive';
 const PLACES_API_URL = `${SUPABASE_FUNCTIONS_URL}/places-proxy`;
 
 export default function FindScreen({ navigation }) {
+  const bottomInset = useBottomInset();
   const [permissionStatus, setPermissionStatus] = useState(null);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState([]);
@@ -281,38 +282,25 @@ export default function FindScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar style="light" />
-      
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-          <Feather name="arrow-left" size={scaleSize(24)} color="#FFD700" />
-        </Pressable>
-        <View style={styles.headerTitleContainer}>
-          <Text style={styles.title}>Flip Spots</Text>
-          <Text 
-            style={styles.disclaimer}
-            numberOfLines={1}
-            adjustsFontSizeToFit={true}
-            minimumFontScale={0.7}
-          >
-            Searches within a 25min drive
-          </Text>
-        </View>
-        <View style={styles.headerRight}>
-          <Pressable 
-            onPress={scanArea} 
+    <Screen scroll>
+      <ScreenHeader
+        title="Flip Spots"
+        subtitle="Searches within a 25min drive"
+        onBack={() => navigation.goBack()}
+        right={
+          <Pressable
+            onPress={scanArea}
             style={({ pressed }) => [
-              styles.scanBtn, 
+              styles.scanBtn,
               loading && styles.scanBtnDisabled,
               pressed && { opacity: 0.8 }
             ]}
             disabled={loading}
-          > 
+          >
             <Feather name="refresh-cw" size={scaleSize(16)} color="#001f3f" />
           </Pressable>
-        </View>
-      </View>
+        }
+      />
 
       {loading && (
         <View style={styles.loaderContainer}>
@@ -333,51 +321,15 @@ export default function FindScreen({ navigation }) {
           data={results}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset + scaleSize(24) }]}
           showsVerticalScrollIndicator={false}
         />
       )}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#001f3f',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: scaleSize(60),
-    paddingBottom: scaleSize(20),
-    paddingHorizontal: scaleSize(24),
-  },
-  backButton: {
-    padding: scaleSize(4),
-  },
-  headerTitleContainer: {
-    flex: 1,
-    alignItems: 'center',
-    paddingHorizontal: scaleSize(8),
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scaleSize(12),
-  },
-  title: {
-    color: '#fff',
-    fontSize: scaleFont(24),
-    fontFamily: 'Poppins-SemiBold',
-  },
-  disclaimer: {
-    color: 'rgba(255,255,255,0.5)',
-    fontSize: scaleFont(12),
-    fontFamily: 'Poppins-Regular',
-    marginTop: scaleSize(2),
-  },
   scanBtn: {
     width: scaleSize(40),
     height: scaleSize(40),
@@ -395,9 +347,9 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   listContent: {
-    paddingHorizontal: scaleSize(24),
-    paddingTop: scaleSize(10),
-    paddingBottom: scaleSize(100),
+    paddingHorizontal: GUTTER,
+    paddingTop: scaleSize(4),
+    paddingBottom: scaleSize(32),
   },
   loaderContainer: {
     flex: 1,

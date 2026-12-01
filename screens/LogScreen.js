@@ -4,7 +4,7 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  SafeAreaView,
+
   ScrollView,
   TextInput,
   Animated,
@@ -12,6 +12,9 @@ import {
   Platform,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Screen, { ScreenHeader, GUTTER } from '../components/Screen';
+import Stars from '../components/Stars';
 import {
   categories,
   subcategoryOptions,
@@ -29,6 +32,7 @@ const LOADING_MESSAGES = [
 
 export default function LogScreen({ navigation, route }) {
   const { fromSpot } = route.params || {};
+  const insets = useSafeAreaInsets();
 
   const [mode, setMode] = useState('smart'); // 'smart' | 'manual'
 
@@ -114,12 +118,12 @@ export default function LogScreen({ navigation, route }) {
 
   // Live Valuation Calculation (manual mode only)
   const liveValuation = useMemo(() => {
-    if (!subcategory || !type || !category) return null;
+    if (!subcategory || !type || !category || !condition) return null;
     return calculateValuation({
       category,
       subcategory,
       type,
-      condition: condition || 'None of the above',
+      condition,
       acquisitionCost: acquisitionCost || 0,
     });
   }, [category, subcategory, type, condition, acquisitionCost]);
@@ -357,23 +361,17 @@ export default function LogScreen({ navigation, route }) {
   );
 
   return (
-    <SafeAreaView style={styles.container}>
+    <Screen style={{ paddingBottom: 0 }}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
       >
-        <View style={styles.header}>
-          <Pressable onPress={handleBack} style={styles.backButton}>
-            <Feather name="arrow-left" size={scaleSize(24)} color="#FFD700" />
-          </Pressable>
-          <Text style={styles.title}>Log Item</Text>
-          <View style={{ width: scaleSize(24) }} />
-        </View>
+        <ScreenHeader title="Log Item" onBack={handleBack} />
 
         {mode === 'manual' && renderStepIndicator()}
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + scaleSize(170) }]}
           showsVerticalScrollIndicator={false}
         >
           {fromSpot && (mode === 'smart' || step === 1) && (
@@ -392,7 +390,7 @@ export default function LogScreen({ navigation, route }) {
         </ScrollView>
 
         {/* Footer */}
-        <View style={styles.footer}>
+        <View style={[styles.footer, { paddingBottom: insets.bottom + scaleSize(16) }]}>
           {mode === 'smart' ? (
             <Pressable
               style={[styles.nextBtn, (!freeText.trim() || isParsing) && styles.disabledBtn]}
@@ -424,11 +422,7 @@ export default function LogScreen({ navigation, route }) {
                       {formatMoney(liveValuation.lowProfit)} - {formatMoney(liveValuation.highProfit)}
                     </Text>
                   </View>
-                  <View>
-                    <Text style={styles.tickerRatingText}>
-                      {'⭐'.repeat(liveValuation.rating).padEnd(5, '☆')}
-                    </Text>
-                  </View>
+                  <Stars rating={liveValuation.rating} size={18} />
                 </View>
               ) : null}
 
@@ -471,37 +465,16 @@ export default function LogScreen({ navigation, route }) {
           </View>
         )}
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#001f3f',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: scaleSize(20),
-    paddingBottom: scaleSize(10),
-    paddingHorizontal: scaleSize(24),
-  },
-  backButton: {
-    padding: scaleSize(4),
-  },
-  title: {
-    color: '#fff',
-    fontSize: scaleFont(20),
-    fontFamily: 'Poppins-SemiBold',
-  },
   indicatorContainer: {
     flexDirection: 'row',
     gap: scaleSize(8),
-    paddingHorizontal: scaleSize(24),
-    marginTop: scaleSize(10),
-    marginBottom: scaleSize(20),
+    paddingHorizontal: GUTTER,
+    marginBottom: scaleSize(16),
   },
   indicator: {
     flex: 1,
@@ -515,8 +488,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.1)',
   },
   scrollContent: {
-    paddingHorizontal: scaleSize(24),
-    paddingTop: scaleSize(20),
+    paddingHorizontal: GUTTER,
+    paddingTop: scaleSize(8),
     paddingBottom: scaleSize(120),
   },
   stepContent: {
@@ -606,7 +579,7 @@ const styles = StyleSheet.create({
     gap: scaleSize(12),
   },
   categoryCard: {
-    width: (getScreenDimensions().width - scaleSize(48) - scaleSize(12)) / 2,
+    width: (getScreenDimensions().width - GUTTER * 2 - scaleSize(12)) / 2,
     borderRadius: scaleSize(16),
     overflow: 'hidden',
     borderWidth: 1,
@@ -667,9 +640,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     backgroundColor: '#001a35',
-    paddingHorizontal: scaleSize(24),
+    paddingHorizontal: GUTTER,
     paddingTop: scaleSize(16),
-    paddingBottom: Platform.OS === 'ios' ? scaleSize(40) : scaleSize(20),
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.1)',
   },
@@ -691,10 +663,6 @@ const styles = StyleSheet.create({
   tickerValue: {
     fontSize: scaleFont(20),
     fontFamily: 'Poppins-SemiBold',
-  },
-  tickerRatingText: {
-    fontSize: scaleFont(18),
-    letterSpacing: 2,
   },
   nextBtn: {
     backgroundColor: '#FFD700',

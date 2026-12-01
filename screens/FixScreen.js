@@ -4,7 +4,7 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  SafeAreaView,
+
   ScrollView,
   FlatList,
   Modal,
@@ -13,7 +13,8 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
+import Screen, { ScreenHeader, GUTTER, useBottomInset } from '../components/Screen';
+import { humanize } from '../utils/format';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, CommonActions } from '@react-navigation/native';
 import { getLoggedItems, updateItemStatus } from '../utils/logManager';
@@ -22,6 +23,7 @@ import { categoryToolkits } from '../constants/valuationMetadata';
 import { scaleFont, scaleSize, getResponsiveValue } from '../utils/responsive';
 
 export default function FixScreen({ navigation }) {
+  const bottomInset = useBottomInset();
   const [items, setItems] = useState([]);
   const [selectedItem, setSelectedItem] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -229,20 +231,10 @@ export default function FixScreen({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar style="light" />
-      <View style={styles.header}>
-        <Pressable 
-          onPress={() => navigation.goBack()} 
-          style={styles.backButton}
-        >
-          <Feather name="arrow-left" size={scaleSize(24)} color="#FFD700" />
-        </Pressable>
-        <Text style={styles.title}>Fix Hub</Text>
-        <View style={{ width: scaleSize(24) }} />
-      </View>
+    <Screen scroll>
+      <ScreenHeader title="Fix Hub" onBack={() => navigation.goBack()} />
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottomInset + scaleSize(24) }]} showsVerticalScrollIndicator={false}>
         {items.length > 0 && (
           <Pressable style={styles.selectBox} onPress={() => setShowModal(true)}>
             <Feather name="package" size={scaleSize(16)} color="#FFD700" />
@@ -281,7 +273,7 @@ export default function FixScreen({ navigation }) {
                 >
                   <View>
                     <Text style={styles.optionName} numberOfLines={1} ellipsizeMode="tail">{item.name}</Text>
-                    <Text style={styles.optionSub}>{item.isGeneric ? item.condition : `${item.category} • ${item.condition}`}</Text>
+                    <Text style={styles.optionSub}>{item.isGeneric ? item.condition : `${humanize(item.category)} • ${item.condition}`}</Text>
                   </View>
                   {selectedItem?.id === item.id && (
                     <Feather name="check" size={scaleSize(20)} color="#FFD700" />
@@ -354,34 +346,14 @@ export default function FixScreen({ navigation }) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#001f3f',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: scaleSize(60),
-    paddingBottom: scaleSize(20),
-    paddingHorizontal: scaleSize(24),
-  },
-  backButton: {
-    padding: scaleSize(4),
-  },
-  title: {
-    fontSize: scaleFont(24),
-    color: '#fff',
-    fontFamily: 'Poppins-SemiBold',
-  },
   content: {
-    paddingBottom: scaleSize(40),
-    paddingHorizontal: scaleSize(24),
+    paddingBottom: scaleSize(32),
+    paddingHorizontal: GUTTER,
   },
   selectBox: {
     flexDirection: 'row',
