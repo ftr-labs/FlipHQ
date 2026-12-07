@@ -53,39 +53,56 @@
 <body>
     <div class="container">
         <h1>Privacy Policy for FlipHQ</h1>
-        <p><strong>Last Updated:</strong> January 2025</p>
+        <p><strong>Last Updated:</strong> December 2026</p>
         
         <h2>Introduction</h2>
-        <p>FlipHQ ("we", "our", or "us") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, and protect your information when you use our mobile application.</p>
+        <p>FlipHQ ("we", "our", or "us") is committed to protecting your privacy. This Privacy Policy explains what FlipHQ collects, where it goes, and how you control it.</p>
         
-        <h2>Data Collection</h2>
-        <p>FlipHQ is designed with privacy in mind. We collect minimal data:</p>
+        <h2>The Short Version</h2>
         <ul>
-            <li><strong>Location Data:</strong> Only when you use the Find feature to search for leads within a 12-mile radius. This data is used solely for location-based searches and is not stored on our servers.</li>
-            <li><strong>Item Information:</strong> Data you voluntarily log (item names, categories, conditions, costs) is stored locally on your device only.</li>
-            <li><strong>Search History:</strong> Cached search results are stored locally on your device for convenience.</li>
+            <li>No accounts, no ads, no tracking, no selling of data.</li>
+            <li>Your inventory, item photos, notes, saved spots, FlipBot chat and settings are stored only on your phone.</li>
+            <li>When you use an online feature (Log, FlipBot or Find), what that feature needs is sent through FlipHQ's server to the service that answers it, and the answer comes straight back. We don't keep the content, unless you choose to send us a report about an AI answer.</li>
         </ul>
         
-        <h2>Data Storage</h2>
-        <p>All data is stored locally on your device using AsyncStorage. We do not operate backend servers. No data is transmitted to or stored on our servers. No user accounts or login credentials are required to use FlipHQ.</p>
+        <h2>What Is Stored on Your Phone</h2>
+        <ul>
+            <li><strong>Inventory:</strong> items you log, with names, conditions, prices you enter, notes, stage, sale details and a small thumbnail of any photo you take or choose.</li>
+            <li><strong>Saved spots and recent Find results.</strong></li>
+            <li><strong>FlipBot chat history</strong> (general chat only; chats about a specific item are not saved).</li>
+            <li><strong>Settings</strong>, including whether you agreed to use AI features.</li>
+            <li><strong>A random device ID</strong> created by the app. It is not linked to your name, Apple ID, Google account or advertising ID.</li>
+        </ul>
+        
+        <h2>What Leaves Your Phone, and Why</h2>
+        <p>FlipHQ's online features go through a small server we run on Supabase. It forwards each request and returns the answer. It does not store what you type, your photos or your location, apart from reports you choose to send.</p>
+        <ul>
+            <li><strong>Log (identify and price an item):</strong> the description you type, or the photo you take or choose, goes to Anthropic's Claude AI to identify the item. The item's name is then searched on eBay to find current listing prices. We ask for your agreement before the first time anything is sent to AI, and you can turn this off in Settings.</li>
+            <li><strong>FlipBot:</strong> your message, recent messages in the conversation and, if you open FlipBot from an item, that item's details (name, condition, prices) go to Anthropic's Claude AI.</li>
+            <li><strong>Find:</strong> your approximate location goes to Google Places to find thrift stores and similar shops within about 12 miles. Location is used only when you open Find or refresh it.</li>
+            <li><strong>Usage counts:</strong> with each request we record your random device ID, the date, which feature you used and how many times. This is used only to enforce daily limits and prevent abuse. It contains none of your content.</li>
+            <li><strong>Reports about AI answers:</strong> if you tap Report, we store the answer you reported, your note, the time and your random device ID, so we can review it and improve the app.</li>
+        </ul>
+        <p>Like any web service, our hosting provider may briefly keep standard request logs (such as time and IP address) for security and reliability.</p>
         
         <h2>Third-Party Services</h2>
-        <p>FlipHQ uses the following third-party services:</p>
         <ul>
-            <li><strong>Google Places API:</strong> For location-based searches when you use the Find feature. Google's privacy policy applies to this service. See <a href="https://policies.google.com/privacy" target="_blank">Google Privacy Policy</a>.</li>
-            <li><strong>OpenAI API:</strong> For FlipBot AI features. When you chat with FlipBot, your messages are sent to OpenAI for processing. OpenAI's privacy policy applies. See <a href="https://openai.com/privacy" target="_blank">OpenAI Privacy Policy</a>.</li>
+            <li><strong>Anthropic (Claude):</strong> processes item descriptions, photos and FlipBot messages. Under Anthropic's commercial terms, API data is not used to train its models. See the <a href="https://www.anthropic.com/legal/privacy" target="_blank">Anthropic Privacy Policy</a>.</li>
+            <li><strong>eBay:</strong> receives the item name as a search query to return current listing prices. See the <a href="https://www.ebay.com/help/policies/member-behaviour-policies/user-privacy-notice-privacy-policy?id=4260" target="_blank">eBay Privacy Notice</a>.</li>
+            <li><strong>Google Places:</strong> receives your approximate location for Find. See the <a href="https://policies.google.com/privacy" target="_blank">Google Privacy Policy</a>.</li>
+            <li><strong>Supabase:</strong> hosts FlipHQ's server and the usage counts described above. See the <a href="https://supabase.com/privacy" target="_blank">Supabase Privacy Policy</a>.</li>
         </ul>
-        <p>We do not share your personal information with these services beyond what is necessary for the features to function.</p>
+        <p>We send these services only what each feature needs to work, and we do not sell or share your information for advertising.</p>
         
         <h2>Payments</h2>
-        <p>FlipHQ currently has no in-app purchases or payment processing.</p>
+        <p>FlipHQ has no in-app purchases or payment processing.</p>
         
-        <h2>Data Deletion</h2>
-        <p>You have full control over your data:</p>
+        <h2>Your Choices and Data Deletion</h2>
         <ul>
-            <li>You can delete all app data at any time using the "Wipe History" feature in the app settings.</li>
-            <li>Uninstalling the app will delete all local data stored on your device.</li>
-            <li>Since no data is stored on our servers, deletion is immediate and permanent.</li>
+            <li><strong>Turn off AI features</strong> at any time in Settings. Log by category still works without AI.</li>
+            <li><strong>Export</strong> your inventory as a CSV file from Settings or Inventory.</li>
+            <li><strong>Delete everything</strong> on your phone with "Delete all my data" in Settings, or by uninstalling the app.</li>
+            <li>To ask us to delete the usage counts or reports tied to your device ID, email us at the address below.</li>
         </ul>
         
         <h2>Children's Privacy</h2>
