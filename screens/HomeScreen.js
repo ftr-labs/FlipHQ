@@ -3,43 +3,27 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View,
+  Platform,
   Text,
   Pressable,
   StyleSheet,
-  Modal,
   Animated,
   Easing,
+  ScrollView,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Screen, { GUTTER } from '../components/Screen';
 import { useFocusEffect } from '@react-navigation/native';
-import { clearAllData, getLoggedItems } from '../utils/logManager';
-import { valuationForItem } from '../utils/valuation';
-import { scaleFont, scaleSize, getResponsiveValue } from '../utils/responsive';
-
-const HUES = {
-  blue: '#1E90FF',
-  pink: '#FF69B4',
-  green: '#32CD32',
-  gold: '#FFD700',
-  purple: '#9370DB',
-};
-
-const getItemProfit = (item) => {
-  if (item.status !== 'Flipped') return 0;
-  const val = valuationForItem(item);
-  const fixCost = item.fixCost !== undefined ? item.fixCost : val.fixCost;
-  const acquisitionCost = item.acquisitionCost || 0;
-  const sellPrice = item.sellPrice || 0;
-  return sellPrice - acquisitionCost - fixCost;
-};
+import { getLoggedItems, getSettings } from '../utils/logManager';
+import { summarize, formatMoney } from '../utils/money';
+import { STATUSES, STATUS_LABELS } from '../utils/items';
+import { colors, STATUS_COLORS } from '../constants/theme';
+import { scaleFont, scaleSize } from '../utils/responsive';
 
 export default function HomeScreen({ navigation }) {
-  const [showInfoModal, setShowInfoModal] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [totalProfit, setTotalProfit] = useState(0);
-  const [inProgressCount, setInProgressCount] = useState(0);
+  const [summary, setSummary] = useState(null);
+  const [itemCount, setItemCount] = useState(0);
 
   const shimmerAnim = useRef(new Animated.Value(0)).current;
   const breatheAnim = useRef(new Animated.Value(0)).current;
@@ -79,7 +63,7 @@ export default function HomeScreen({ navigation }) {
       ])
     );
     shimmerLoop.start();
-    breatheLoop.start();
+    if (Platform.OS === 'ios') breatheLoop.start();
     return () => {
       shimmerLoop.stop();
       breatheLoop.stop();
@@ -90,25 +74,20 @@ export default function HomeScreen({ navigation }) {
     useCallback(() => {
       let isActive = true;
       (async () => {
-        const items = await getLoggedItems();
-        if (!isActive) return;
-        const profit = items.reduce((sum, item) => sum + getItemProfit(item), 0);
-        const inProgress = items.filter((item) => item.status !== 'Flipped').length;
-        setTotalProfit(profit);
-        setInProgressCount(inProgress);
+        try {
+          const [items, settings] = await Promise.all([getLoggedItems(), getSettings()]);
+          if (!isActive) return;
+          setSummary(summarize(items, settings));
+          setItemCount(items.length);
+        } catch {
+          if (isActive) setSummary(null);
+        }
       })();
       return () => {
         isActive = false;
       };
     }, [])
   );
-
-  const handleClearData = async () => {
-    const success = await clearAllData();
-    if (success) {
-      setShowDeleteModal(false);
-    }
-  };
 
   const shimmerTranslate = shimmerAnim.interpolate({
     inputRange: [0, 1],
@@ -120,129 +99,74 @@ export default function HomeScreen({ navigation }) {
     outputRange: [0.45, 0.65],
   });
 
-  const renderInfoModal = () => (
-    <Modal
-      visible={showInfoModal}
-      transparent
-      animationType="fade"
-      onRequestClose={() => setShowInfoModal(false)}
-    >
-      <Pressable style={styles.modalOverlay} onPress={() => setShowInfoModal(false)}>
-        <Pressable style={styles.infoCard} onPress={() => {}}>
-          <View style={styles.modalHead}>
-            <Text style={styles.infoMeta}>
-              <Text style={{ fontFamily: 'Poppins-SemiBold', color: '#fff' }}>FlipHQ</Text> — built by studioFTR
-            </Text>
-            <Pressable
-              style={styles.modalCloseIcon}
-              onPress={() => setShowInfoModal(false)}
-              hitSlop={10}
-            >
-              <Feather name="x" size={scaleSize(14)} color="#fff" />
-            </Pressable>
-          </View>
-          <Text style={[styles.infoMeta, styles.infoVersion]}>Version 1.2</Text>
-
-          <View style={styles.infoDivider} />
-
-          <View style={styles.infoDataSection}>
-            <Text style={styles.infoLabel}>Your Data</Text>
-            <Text style={styles.infoText}>
-              No accounts. No ads. Your inventory, finds, and history stay privately on your phone. To answer you, FlipBot, Log, and Find send only what you type or where you are — we never store it or link it to you.
-            </Text>
-          </View>
-
-          <View style={styles.infoDivider} />
-
-          <Pressable
-            style={styles.wipeBtn}
-            onPress={() => {
-              setShowInfoModal(false);
-              setShowDeleteModal(true);
-            }}
-          >
-            <Text style={styles.wipeBtnText}>Wipe All Data</Text>
-          </Pressable>
-        </Pressable>
-      </Pressable>
-    </Modal>
-  );
-
-  const renderDeleteModal = () => (
-    <Modal
-      visible={showDeleteModal}
-      transparent
-      animationType="slide"
-      onRequestClose={() => setShowDeleteModal(false)}
-    >
-      <View style={styles.modalOverlay}>
-        <View style={[styles.infoCard, { borderColor: 'rgba(255, 68, 68, 0.3)', alignItems: 'center' }]}>
-          <View style={styles.deleteIconContainer}>
-            <Feather name="alert-triangle" size={scaleSize(32)} color="#ff4444" />
-          </View>
-
-          <Text style={styles.modalTitle}>Wipe History?</Text>
-          <Text style={styles.modalSubtitle}>
-            This will permanently delete all your inventory, leads, and search history. This cannot be undone.
-          </Text>
-
-          <View style={styles.modalActionRow}>
-            <Pressable
-              style={[styles.modalBtn, styles.modalCancelBtn]}
-              onPress={() => setShowDeleteModal(false)}
-            >
-              <Text style={styles.modalBtnText}>Keep Data</Text>
-            </Pressable>
-
-            <Pressable
-              style={[styles.modalBtn, styles.modalConfirmBtn]}
-              onPress={handleClearData}
-            >
-              <Text style={[styles.modalBtnText, { color: '#fff' }]}>Clear All</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
+  const active = summary ? summary.counts.found + summary.counts.ready + summary.counts.listed : 0;
 
   return (
     <Screen>
+      <ScrollView
+        contentContainerStyle={{ flexGrow: 1 }}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+        overScrollMode="never"
+      >
       <View style={styles.content}>
-        {/* Header */}
         <View style={styles.header}>
           <View style={styles.wordmark}>
             <Text style={styles.wordmarkFlip}>Flip</Text>
             <Text style={styles.wordmarkHQ}>HQ</Text>
           </View>
           <Pressable
-            onPress={() => setShowInfoModal(true)}
+            onPress={() => navigation.navigate('Settings')}
             style={styles.infoBtn}
             hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
           >
             <Feather name="settings" size={scaleSize(16)} color="#FFD700" />
           </Pressable>
         </View>
 
-        {/* Ledger */}
-        <View style={styles.ledger}>
-          <View>
-            <Text style={styles.ledgerLabel}>Total Profit</Text>
-            <Text style={styles.ledgerHeroValue}>
-              {totalProfit < 0 ? `-$${Math.abs(totalProfit)}` : `$${totalProfit}`}
-            </Text>
+        <Pressable
+          onPress={() => navigation.navigate('MyFinds')}
+          style={({ pressed }) => [styles.ledger, pressed && { opacity: 0.9 }]}
+          accessibilityRole="button"
+          accessibilityLabel={`Profit made ${formatMoney(summary?.realized ?? 0)}. ${active} items in progress. Open inventory.`}
+        >
+          <View style={styles.ledgerTop}>
+            <View>
+              <Text style={styles.ledgerLabel}>Profit made</Text>
+              <Text style={[styles.ledgerHeroValue, (summary?.realized ?? 0) < 0 && { color: colors.red }]}>
+                {formatMoney(summary?.realized ?? 0)}
+              </Text>
+            </View>
+            <View style={styles.ledgerSide}>
+              <Text style={styles.ledgerLabel}>Expected</Text>
+              <Text style={styles.ledgerSideValue}>{formatMoney(summary?.potential ?? 0)}</Text>
+            </View>
           </View>
-          <Text style={styles.ledgerSub}>
-            <Text style={styles.ledgerSubBold}>{inProgressCount}</Text> in progress
-          </Text>
-        </View>
+          <View style={styles.stages}>
+            {STATUSES.map((s) => (
+              <Pressable
+                key={s}
+                style={styles.stage}
+                onPress={() => navigation.navigate('MyFinds', { filter: s })}
+                accessibilityRole="button"
+                accessibilityLabel={`${summary?.counts[s] ?? 0} ${STATUS_LABELS[s]}`}
+              >
+                <View style={[styles.stageDot, { backgroundColor: STATUS_COLORS[s] }]} />
+                <Text style={styles.stageCount}>{summary?.counts[s] ?? 0}</Text>
+                <Text style={styles.stageLabel}>{STATUS_LABELS[s]}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </Pressable>
 
-        {/* Bento grid */}
         <View style={styles.bento}>
-          {/* Hero: Log Item */}
           <Pressable
             onPress={() => navigation.navigate('Log')}
             style={({ pressed }) => [styles.heroPress, pressed && styles.tilePressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Log a find. Snap it or describe it."
           >
             <Animated.View style={[styles.heroShadowWrap, { shadowOpacity: glowShadowOpacity }]}>
               <LinearGradient
@@ -253,11 +177,11 @@ export default function HomeScreen({ navigation }) {
               >
                 <View style={styles.heroLeft}>
                   <View style={styles.heroIcon}>
-                    <Feather name="edit-2" size={scaleSize(22)} color="#001f3f" />
+                    <Feather name="camera" size={scaleSize(22)} color="#001f3f" />
                   </View>
                   <View>
-                    <Text style={styles.heroLabel}>Log Item</Text>
-                    <Text style={styles.heroSub}>Tell us what you found</Text>
+                    <Text style={styles.heroLabel}>Log a find</Text>
+                    <Text style={styles.heroSub}>Snap it, get the price, buy or pass</Text>
                   </View>
                 </View>
                 <Feather name="chevron-right" size={scaleSize(20)} color="rgba(0,31,63,0.5)" />
@@ -276,35 +200,30 @@ export default function HomeScreen({ navigation }) {
             </Animated.View>
           </Pressable>
 
-          {/* Row 2: Find + FlipBot */}
           <View style={styles.row2}>
             <Pressable
               onPress={() => navigation.navigate('Find')}
-              style={({ pressed }) => [
-                styles.midTile,
-                { borderColor: 'rgba(30,144,255,0.22)' },
-                pressed && styles.tilePressed,
-              ]}
+              style={({ pressed }) => [styles.midTile, { borderColor: 'rgba(96,165,250,0.28)' }, pressed && styles.tilePressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Find. Thrift stores and sales nearby."
             >
-              <View style={[styles.tileIcon, { backgroundColor: 'rgba(30,144,255,0.16)' }]}>
-                <Feather name="search" size={scaleSize(17)} color={HUES.blue} />
+              <View style={[styles.tileIcon, { backgroundColor: 'rgba(96,165,250,0.16)' }]}>
+                <Feather name="map-pin" size={scaleSize(17)} color={colors.blue} />
               </View>
               <View>
                 <Text style={styles.tileLabel}>Find</Text>
-                <Text style={styles.tileSub}>Scout nearby spots</Text>
+                <Text style={styles.tileSub}>Thrift spots nearby</Text>
               </View>
             </Pressable>
 
             <Pressable
               onPress={() => navigation.navigate('FlipBot')}
-              style={({ pressed }) => [
-                styles.midTile,
-                { borderColor: 'rgba(255,105,180,0.22)' },
-                pressed && styles.tilePressed,
-              ]}
+              style={({ pressed }) => [styles.midTile, { borderColor: 'rgba(244,114,182,0.28)' }, pressed && styles.tilePressed]}
+              accessibilityRole="button"
+              accessibilityLabel="FlipBot. Ask your sidekick."
             >
-              <View style={[styles.tileIcon, { backgroundColor: 'rgba(255,105,180,0.16)' }]}>
-                <Feather name="message-circle" size={scaleSize(17)} color={HUES.pink} />
+              <View style={[styles.tileIcon, { backgroundColor: 'rgba(244,114,182,0.16)' }]}>
+                <Feather name="message-circle" size={scaleSize(17)} color={colors.pink} />
               </View>
               <View>
                 <Text style={styles.tileLabel}>FlipBot</Text>
@@ -313,66 +232,37 @@ export default function HomeScreen({ navigation }) {
             </Pressable>
           </View>
 
-          {/* Row 3: Fix + Flip + My Finds */}
-          <View style={styles.row3}>
-            <Pressable
-              onPress={() => navigation.navigate('Fix')}
-              style={({ pressed }) => [
-                styles.smallTile,
-                { borderColor: 'rgba(50,205,50,0.2)' },
-                pressed && styles.tilePressed,
-              ]}
-            >
-              <View style={[styles.tileIconSmall, { backgroundColor: 'rgba(50,205,50,0.16)' }]}>
-                <Feather name="tool" size={scaleSize(14)} color={HUES.green} />
-              </View>
-              <Text style={styles.smallTileLabel}>Fix</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => navigation.navigate('Flip')}
-              style={({ pressed }) => [
-                styles.smallTile,
-                { borderColor: 'rgba(255,215,0,0.28)' },
-                pressed && styles.tilePressed,
-              ]}
-            >
-              <View style={[styles.tileIconSmall, { backgroundColor: 'rgba(255,215,0,0.16)' }]}>
-                <Feather name="dollar-sign" size={scaleSize(14)} color={HUES.gold} />
-              </View>
-              <Text style={styles.smallTileLabel}>Flip</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => navigation.navigate('MyFinds')}
-              style={({ pressed }) => [
-                styles.smallTile,
-                { borderColor: 'rgba(147,112,219,0.22)' },
-                pressed && styles.tilePressed,
-              ]}
-            >
-              <View style={[styles.tileIconSmall, { backgroundColor: 'rgba(147,112,219,0.16)' }]}>
-                <Feather name="box" size={scaleSize(14)} color={HUES.purple} />
-              </View>
-              <Text style={styles.smallTileLabel}>My Finds</Text>
-            </Pressable>
-          </View>
+          <Pressable
+            onPress={() => navigation.navigate('MyFinds')}
+            style={({ pressed }) => [styles.invTile, pressed && styles.tilePressed]}
+            accessibilityRole="button"
+            accessibilityLabel={`Inventory, ${itemCount} items`}
+          >
+            <View style={[styles.tileIcon, { backgroundColor: 'rgba(167,139,250,0.16)' }]}>
+              <Feather name="box" size={scaleSize(17)} color={colors.purple} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.tileLabel}>Inventory</Text>
+              <Text style={styles.tileSub}>
+                {itemCount ? `${itemCount} item${itemCount === 1 ? '' : 's'} · fix, list and sell` : 'Your finds, from shelf to sold'}
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={scaleSize(18)} color={colors.textMuted} />
+          </Pressable>
         </View>
 
-        {/* Footer ribbon */}
         <View style={styles.ribbon}>
           <Pressable
             onPress={() => navigation.navigate('HowItWorks')}
             style={({ pressed }) => [styles.ribbonBtn, pressed && { opacity: 0.6 }]}
+            accessibilityRole="button"
           >
-            <Feather name="help-circle" size={scaleSize(14)} color="rgba(255,255,255,0.5)" />
-            <Text style={styles.ribbonText}>How It Works</Text>
+            <Feather name="help-circle" size={scaleSize(14)} color={colors.textMuted} />
+            <Text style={styles.ribbonText}>How it works</Text>
           </Pressable>
         </View>
       </View>
-
-      {renderInfoModal()}
-      {renderDeleteModal()}
+      </ScrollView>
     </Screen>
   );
 }
@@ -380,6 +270,7 @@ export default function HomeScreen({ navigation }) {
 const styles = StyleSheet.create({
   content: {
     flex: 1,
+    minHeight: scaleSize(540),
     paddingHorizontal: GUTTER,
     paddingTop: scaleSize(12),
     paddingBottom: scaleSize(12),
@@ -415,23 +306,30 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 215, 0, 0.25)',
   },
   ledger: {
+    backgroundColor: 'rgba(255,255,255,0.055)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: scaleSize(18),
+    padding: scaleSize(16),
+    paddingBottom: scaleSize(10),
+    marginBottom: scaleSize(16),
+  },
+  ledgerTop: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(255,255,255,0.045)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
-    borderRadius: scaleSize(16),
-    padding: scaleSize(16),
-    marginBottom: scaleSize(20),
+  },
+  ledgerSide: {
+    alignItems: 'flex-end',
+    paddingBottom: scaleSize(8),
   },
   ledgerLabel: {
-    fontSize: scaleFont(10),
+    fontSize: scaleFont(10.5),
     letterSpacing: 0.8,
     textTransform: 'uppercase',
-    color: 'rgba(255,255,255,0.42)',
+    color: colors.textMuted,
     fontFamily: 'Poppins-SemiBold',
-    marginBottom: scaleSize(5),
+    marginBottom: scaleSize(2),
   },
   ledgerHeroValue: {
     fontSize: scaleFont(34),
@@ -439,15 +337,40 @@ const styles = StyleSheet.create({
     color: '#FFD700',
     lineHeight: scaleFont(50),
   },
-  ledgerSub: {
-    fontSize: scaleFont(12),
-    color: 'rgba(255,255,255,0.42)',
-    fontFamily: 'Poppins-Regular',
-    paddingBottom: scaleSize(3),
-  },
-  ledgerSubBold: {
-    color: '#fff',
+  ledgerSideValue: {
+    fontSize: scaleFont(18),
     fontFamily: 'Poppins-SemiBold',
+    color: colors.text,
+  },
+  stages: {
+    flexDirection: 'row',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.16)',
+    marginTop: scaleSize(8),
+    paddingTop: scaleSize(6),
+  },
+  stage: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: scaleSize(5),
+    minHeight: 36,
+  },
+  stageDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  stageCount: {
+    color: colors.text,
+    fontFamily: 'Poppins-SemiBold',
+    fontSize: scaleFont(13),
+  },
+  stageLabel: {
+    color: colors.textMuted,
+    fontFamily: 'Poppins-Regular',
+    fontSize: scaleFont(11.5),
   },
   bento: {
     flex: 1,
@@ -516,15 +439,10 @@ const styles = StyleSheet.create({
   midTile: {
     flex: 1,
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(255,255,255,0.045)',
+    backgroundColor: 'rgba(255,255,255,0.055)',
     borderWidth: 1,
     borderRadius: scaleSize(20),
     padding: scaleSize(16),
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.35,
-    shadowRadius: 14,
-    elevation: 3,
   },
   tileIcon: {
     width: scaleSize(34),
@@ -539,42 +457,22 @@ const styles = StyleSheet.create({
     color: '#fff',
   },
   tileSub: {
-    fontSize: scaleFont(10.5),
-    color: 'rgba(255,255,255,0.42)',
+    fontSize: scaleFont(11.5),
+    color: colors.textMuted,
     fontFamily: 'Poppins-Regular',
     marginTop: scaleSize(2),
   },
-  row3: {
-    flex: 0.8,
-    minHeight: scaleSize(92),
+  invTile: {
+    flex: 0.62,
+    minHeight: scaleSize(76),
     flexDirection: 'row',
-    gap: scaleSize(12),
-  },
-  smallTile: {
-    flex: 1,
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(255,255,255,0.045)',
-    borderWidth: 1,
-    borderRadius: scaleSize(20),
-    paddingVertical: scaleSize(14),
-    paddingHorizontal: scaleSize(10),
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  tileIconSmall: {
-    width: scaleSize(28),
-    height: scaleSize(28),
-    borderRadius: scaleSize(9),
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  smallTileLabel: {
-    fontSize: scaleFont(12.5),
-    fontFamily: 'Poppins-SemiBold',
-    color: '#fff',
+    gap: scaleSize(14),
+    backgroundColor: 'rgba(255,255,255,0.055)',
+    borderWidth: 1,
+    borderColor: 'rgba(167,139,250,0.28)',
+    borderRadius: scaleSize(20),
+    paddingHorizontal: scaleSize(16),
   },
   tilePressed: {
     transform: [{ scale: 0.97 }],
@@ -593,128 +491,9 @@ const styles = StyleSheet.create({
     paddingVertical: scaleSize(12),
   },
   ribbonText: {
-    color: 'rgba(255,255,255,0.5)',
+    color: colors.textMuted,
     fontFamily: 'Poppins-SemiBold',
     fontSize: scaleFont(12),
     letterSpacing: 0.2,
-  },
-  // Modal styles
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.85)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: scaleSize(24),
-  },
-  infoCard: {
-    width: '100%',
-    maxWidth: getResponsiveValue(scaleSize(320), scaleSize(360), scaleSize(400)),
-    backgroundColor: '#001a35',
-    borderRadius: scaleSize(22),
-    padding: scaleSize(22),
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  modalHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  infoVersion: {
-    marginTop: scaleSize(2),
-  },
-  modalCloseIcon: {
-    width: scaleSize(28),
-    height: scaleSize(28),
-    borderRadius: scaleSize(14),
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  infoMeta: {
-    fontSize: scaleFont(12.5),
-    color: 'rgba(255,255,255,0.6)',
-    fontFamily: 'Poppins-Regular',
-  },
-  infoDivider: {
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    marginVertical: scaleSize(18),
-  },
-  infoDataSection: {
-    marginBottom: 0,
-  },
-  infoLabel: {
-    fontSize: scaleFont(10),
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-    color: 'rgba(255,255,255,0.42)',
-    fontFamily: 'Poppins-SemiBold',
-    marginBottom: scaleSize(6),
-  },
-  infoText: {
-    fontSize: scaleFont(12.5),
-    lineHeight: scaleSize(20),
-    color: 'rgba(255,255,255,0.75)',
-    fontFamily: 'Poppins-Regular',
-  },
-  wipeBtn: {
-    width: '100%',
-    backgroundColor: 'rgba(255,77,77,0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,77,77,0.35)',
-    borderRadius: scaleSize(12),
-    paddingVertical: scaleSize(13),
-    alignItems: 'center',
-  },
-  wipeBtnText: {
-    color: '#ff4d4d',
-    fontFamily: 'Poppins-SemiBold',
-    fontSize: scaleFont(13),
-  },
-  deleteIconContainer: {
-    width: scaleSize(64),
-    height: scaleSize(64),
-    borderRadius: scaleSize(32),
-    backgroundColor: 'rgba(255, 68, 68, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: scaleSize(20),
-  },
-  modalTitle: {
-    fontSize: scaleFont(22),
-    fontFamily: 'Poppins-SemiBold',
-    color: '#fff',
-    marginBottom: scaleSize(12),
-  },
-  modalSubtitle: {
-    fontSize: scaleFont(14),
-    fontFamily: 'Poppins-Regular',
-    color: 'rgba(255, 255, 255, 0.6)',
-    textAlign: 'center',
-    lineHeight: scaleSize(20),
-    marginBottom: scaleSize(32),
-  },
-  modalActionRow: {
-    flexDirection: 'row',
-    gap: scaleSize(12),
-  },
-  modalBtn: {
-    flex: 1,
-    paddingVertical: scaleSize(14),
-    borderRadius: scaleSize(12),
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalCancelBtn: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  modalConfirmBtn: {
-    backgroundColor: '#ff4444',
-  },
-  modalBtnText: {
-    fontSize: scaleFont(14),
-    fontFamily: 'Poppins-SemiBold',
-    color: 'rgba(255, 255, 255, 0.8)',
   },
 });

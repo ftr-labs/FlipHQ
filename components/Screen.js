@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, Pressable, StyleSheet, Keyboard, Platform, KeyboardAvoidingView } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +9,45 @@ import { scaleFont, scaleSize } from '../utils/responsive';
 export const GUTTER = scaleSize(20);
 
 export const useBottomInset = () => useSafeAreaInsets().bottom;
+
+export const useKeyboardOpen = () => {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const ios = Platform.OS === 'ios';
+    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', () => setOpen(true));
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return open;
+};
+
+// React Native's KeyboardAvoidingView leaves its padding behind on Android's edge-to-edge
+// windows after the keyboard closes, so Android tracks the keyboard height itself.
+export function KeyboardSafe({ children, style }) {
+  const bottom = useSafeAreaInsets().bottom;
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (Platform.OS === 'ios') return undefined;
+    const show = Keyboard.addListener('keyboardDidShow', (e) => setHeight(e.endCoordinates?.height ?? 0));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  if (Platform.OS === 'ios') return <KeyboardAvoidingView behavior="padding" style={style}>{children}</KeyboardAvoidingView>;
+  // Android reports the keyboard height without the navigation bar under it.
+  return <View style={[style, { paddingBottom: height ? height + bottom : 0 }]}>{children}</View>;
+}
+
+// A footer pinned above the keyboard doesn't need the home-indicator gap underneath it.
+export const useFooterInset = () => {
+  const bottom = useSafeAreaInsets().bottom;
+  return useKeyboardOpen() ? 0 : bottom;
+};
 
 export default function Screen({ children, style, scroll = false }) {
   const insets = useSafeAreaInsets();
@@ -27,7 +66,7 @@ export default function Screen({ children, style, scroll = false }) {
 export function ScreenHeader({ title, subtitle, onBack, right }) {
   return (
     <View style={styles.header}>
-      <Pressable onPress={onBack} style={styles.sideSlot} hitSlop={8}>
+      <Pressable onPress={onBack} style={styles.sideSlot} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
         <Feather name="arrow-left" size={scaleSize(22)} color="#FFD700" />
       </Pressable>
       <View style={styles.center}>

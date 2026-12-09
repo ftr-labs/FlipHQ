@@ -1,4 +1,3 @@
-// HowItWorksScreen.js — Pro Visual Roadmap
 import React from 'react';
 import { 
   View, 
@@ -15,39 +14,33 @@ import { scaleFont, scaleSize } from '../utils/responsive';
 const steps = [
   {
     title: 'FIND',
-    icon: 'search',
-    color: '#1E90FF',
-    body: 'Discover flip-worthy items around you — thrift stores, garage sales, and pawn shops. Use our area scanner to uncover hidden gems.',
+    icon: 'map-pin',
+    color: '#60A5FA',
+    body: 'Thrift stores, flea markets, estate sales and pawn shops near you, sorted by distance. Save the good ones.',
   },
   {
-    title: 'LOG + VALUE',
-    icon: 'edit-2',
+    title: 'SNAP IT',
+    icon: 'camera',
     color: '#FFD700',
-    body: 'Spotted something? Just describe it in plain words. We check live eBay listings and tell you what it\'s worth and what you could make. Prefer to pick a category yourself? That works too.',
+    body: "Take a photo or describe it. We name it, check what it's listed for on eBay right now, and show you the listings we used.",
   },
   {
-    title: 'FIX',
-    icon: 'tool',
-    color: '#32CD32',
-    body: 'Don\'t guess. We provide one-tap access to YouTube repair guides and a professional toolkit tailored to your specific item.',
+    title: 'BUY OR PASS',
+    icon: 'check-circle',
+    color: '#4ADE80',
+    body: "Get the most you should pay and what you'd clear after platform fees and shipping. Broken? We compare fixing it with selling it as-is.",
   },
   {
-    title: 'FLIP',
-    icon: 'dollar-sign',
-    color: '#FFA500',
-    body: 'Sell it smart. Compare marketplaces like eBay vs. FB Marketplace and follow our Pro Listing checklist to maximize your profit.',
-  },
-  {
-    title: 'MY FINDS',
+    title: 'FIX, LIST, SELL',
     icon: 'box',
-    color: '#9370DB',
-    body: 'Monitor your hustle. Track your inventory from "Found" to "Flipped" and watch your total earned profit grow.',
+    color: '#A78BFA',
+    body: 'Every find moves from Found to Ready, Listed and Sold. Repair guides, a list price, a listing written for you, and your real profit when it sells.',
   },
   {
     title: 'FLIPBOT',
     icon: 'message-circle',
-    color: '#FF69B4',
-    body: 'Your AI sidekick. Get sassy advice, deep-dive valuations, and strategic tips to help you make the most of every find.',
+    color: '#F472B6',
+    body: 'Your sidekick for pricing, repairs, shipping and listings. Open it from any item and it already knows the numbers.',
   },
 ];
 
@@ -55,7 +48,7 @@ export default function HowItWorksScreen({ navigation }) {
   const bottomInset = useBottomInset();
   return (
     <Screen scroll>
-      <ScreenHeader title="Hustle Roadmap" onBack={() => navigation.goBack()} />
+      <ScreenHeader title="How it works" onBack={() => navigation.goBack()} />
 
       <ScrollView 
         contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomInset + scaleSize(24) }]}
@@ -87,13 +80,13 @@ export default function HowItWorksScreen({ navigation }) {
             onPress={() => {
               navigation.dispatch(
                 CommonActions.reset({
-                  index: 0,
-                  routes: [{ name: 'Home' }],
+                  index: 1,
+                  routes: [{ name: 'Home' }, { name: 'Log' }],
                 })
               );
             }}
           >
-            <Text style={styles.ctaBtnText}>Get Started</Text>
+            <Text style={styles.ctaBtnText}>Log your first find</Text>
           </Pressable>
         </View>
       </ScrollView>
@@ -149,7 +142,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   stepBody: {
-    color: 'rgba(255, 255, 255, 0.6)',
+    color: 'rgba(255, 255, 255, 0.74)',
     fontSize: scaleFont(14),
     fontFamily: 'Poppins-Regular',
     lineHeight: scaleSize(22),
@@ -159,7 +152,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   footerText: {
-    color: 'rgba(255, 255, 255, 0.4)',
+    color: 'rgba(255, 255, 255, 0.6)',
     fontFamily: 'Poppins-Regular',
     fontSize: scaleFont(14),
     marginBottom: scaleSize(16),

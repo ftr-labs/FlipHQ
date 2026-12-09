@@ -259,65 +259,6 @@ export const demandScores = {
   kitchenGadget: 5,
 };
 
-export const categoryToolkits = {
-  electronics: ['Precision Screwdrivers', 'Isopropyl Alcohol', 'Microfiber Cloth', 'Multimeter'],
-  furniture: ['Wood Glue', 'Sandpaper', 'Microfiber Cloth', 'Touch-up Markers'],
-  clothing: ['Lint Roller', 'Fabric Shaver', 'Steamer', 'Stain Remover'],
-  tools: ['WD-40', 'Steel Wool', 'Degreaser', 'Work Gloves'],
-  decor: ['Glass Cleaner', 'Microfiber Cloth', 'Super Glue', 'Paint Brush'],
-  collectibles: ['Soft Brush', 'Compressed Air', 'Card Sleeves', 'UV Display Case'],
-  household: ['Dish Soap', 'Baking Soda Paste', 'Microfiber Cloth', 'Magic Eraser'],
-  general: ['Microfiber Cloth', 'Mild Soap & Water', 'Magic Eraser', 'Good Lighting for Photos'],
-};
-
-export const categoryPlatforms = {
-  electronics: [
-    { name: 'eBay', strength: 'Global Reach', fee: '13%', shipping: 'High' },
-    { name: 'FB Marketplace', strength: 'Local Cash', fee: '0%', shipping: 'None' },
-    { name: 'Swappa', strength: 'Tech Focus', fee: 'Low', shipping: 'Med' },
-  ],
-  furniture: [
-    { name: 'FB Marketplace', strength: 'Local Pickup', fee: '0%', shipping: 'None' },
-    { name: 'OfferUp', strength: 'Quick Sales', fee: '0%', shipping: 'None' },
-    { name: 'Chairish', strength: 'High End', fee: '30%', shipping: 'White Glove' },
-  ],
-  clothing: [
-    { name: 'Poshmark', strength: 'Social Selling', fee: '20%', shipping: 'Easy' },
-    { name: 'eBay', strength: 'International', fee: '13%', shipping: 'Med' },
-    { name: 'Depop', strength: 'Vintage/Gen Z', fee: '10%', shipping: 'Med' },
-  ],
-  tools: [
-    { name: 'FB Marketplace', strength: 'Local Trades', fee: '0%', shipping: 'None' },
-    { name: 'Craigslist', strength: 'Old School', fee: '0%', shipping: 'None' },
-    { name: 'eBay', strength: 'Parts/Small Tools', fee: '13%', shipping: 'High' },
-  ],
-  decor: [
-    { name: 'Etsy', strength: 'Handmade/Vintage', fee: '6.5%', shipping: 'High' },
-    { name: 'eBay', strength: 'Collectibility', fee: '13%', shipping: 'Med' },
-    { name: 'FB Marketplace', strength: 'Fast Local', fee: '0%', shipping: 'None' },
-  ],
-  collectibles: [
-    { name: 'eBay', strength: 'Max Value', fee: '13%', shipping: 'High' },
-    { name: 'StockX', strength: 'Verified Only', fee: '10%', shipping: 'Easy' },
-    { name: 'Heritage Auctions', strength: 'High Tier', fee: 'Var', shipping: 'Insured' },
-  ],
-  household: [
-    { name: 'eBay', strength: 'Vintage Collectors', fee: '13%', shipping: 'Med' },
-    { name: 'FB Marketplace', strength: 'Local Sets', fee: '0%', shipping: 'None' },
-    { name: 'Etsy', strength: 'Retro/Vintage', fee: '6.5%', shipping: 'Med' },
-  ],
-  general: [
-    { name: 'eBay', strength: 'Biggest Reach', fee: '13%', shipping: 'Varies' },
-    { name: 'FB Marketplace', strength: 'Quick Local Cash', fee: '0%', shipping: 'None' },
-  ],
-};
-
-/**
- * Category-aware type multiplier function
- * Vintage only applies to certain categories where it makes sense
- * Refurbished = modern (both are "good condition")
- * Damaged = severe discount (beyond normal repair)
- */
 export const getTypeMultiplier = (category, subcategory, type) => {
   // Vintage categories that support vintage premium
   const vintageCategories = ['furniture', 'clothing', 'decor', 'collectibles', 'household'];
@@ -592,7 +533,6 @@ export const conditionMultipliers = {
   'Missing Lid': 0.6,
   'Warped Bottom': 0.6,
   'Scratched Nonstick': 0.6,
-  'Loose Handle': 0.6,
   'Not Turning On': 0.4,
   'Frayed Cord': 0.5,
   'Loud Noise': 0.7,
@@ -605,6 +545,5 @@ export const conditionMultipliers = {
   'Deep Cuts/Grooves': 0.5,
   'Broken Seal': 0.5,
   'Melted Tip': 0.5,
-  'Broken Handle': 0.5,
   default: 0.7,
 };

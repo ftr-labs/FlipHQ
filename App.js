@@ -18,7 +18,7 @@ export default function App() {
   const [fontsLoaded, setFontsLoaded] = React.useState(false);
 
   React.useEffect(() => {
-    fetchFonts().then(() => setFontsLoaded(true));
+    fetchFonts().catch(() => {}).finally(() => setFontsLoaded(true));
   }, []);
 
   React.useEffect(() => {

@@ -1,613 +1,538 @@
-import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-  ScrollView,
-  TextInput,
-  Modal,
-  KeyboardAvoidingView,
-  Platform,
-  Linking,
-} from 'react-native';
-import { useRoute, useNavigation, CommonActions } from '@react-navigation/native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, Pressable, ScrollView, Linking, TextInput, ActivityIndicator } from 'react-native';
+import { CommonActions } from '@react-navigation/native';
 import { Feather } from '@expo/vector-icons';
-import { saveLoggedItem } from '../utils/logManager';
-import { calculateValuation, calculateGenericValuation, formatMoney } from '../utils/valuation';
-import { scaleFont, scaleSize, getResponsiveValue } from '../utils/responsive';
-import Screen, { ScreenHeader, GUTTER } from '../components/Screen';
-import Stars from '../components/Stars';
-import { humanize } from '../utils/format';
+import Screen, { ScreenHeader, GUTTER, useFooterInset, KeyboardSafe } from '../components/Screen';
+import ItemThumb from '../components/ItemThumb';
+import { Button, Card, Chip, MoneyField, Notice, LinkRow, Segmented, Sheet } from '../components/ui';
+import { Comps, DealReceipt, PlatformPicker, confidenceText, profitColor } from '../components/DealParts';
+import { conditionOptions } from '../constants/itemMetadata';
+import { colors, fonts, VERDICTS } from '../constants/theme';
+import { ebaySoldUrl } from '../constants/links';
+import { GENERIC_CONDITIONS, valuationForItem } from '../utils/valuation';
+import { PLATFORMS, evaluateDeal, formatMoney, formatRange, parseMoney, sellingPath, suggestPlatform } from '../utils/money';
+import { getSettings, saveLoggedItem } from '../utils/logManager';
+import { lookupMarket } from '../utils/smartLogService';
+import { scaleFont, scaleSize } from '../utils/responsive';
 
-const GENERAL_TOOLS = [
-  { name: 'eBay Sold Listings', url: 'https://www.ebay.com/sch/i.html?LH_Complete=1&LH_Sold=1' },
-  { name: 'WorthPoint', url: 'https://www.worthpoint.com' },
-];
-
-const COLLECTIBLE_TOOLS = {
+const SPECIALIST_TOOLS = {
   tradingCard: [
-    { name: 'TCGPlayer', url: 'https://www.tcgplayer.com' },
-    { name: 'eBay Sold Listings', url: 'https://www.ebay.com/sch/i.html?_nkw=trading+cards&LH_Complete=1&LH_Sold=1' },
-    { name: 'PSA Price Guide', url: 'https://www.psacard.com/price-guide' },
+    { name: 'TCGplayer', url: 'https://www.tcgplayer.com' },
+    { name: 'PSA price guide', url: 'https://www.psacard.com/priceguide' },
   ],
   coin: [
-    { name: 'PCGS Price Guide', url: 'https://www.pcgs.com/priceguide' },
-    { name: 'NGC Coin Explorer', url: 'https://www.ngccoin.com/coin-explorer' },
-    { name: 'eBay Sold Listings', url: 'https://www.ebay.com/sch/i.html?_nkw=coins&LH_Complete=1&LH_Sold=1' },
+    { name: 'PCGS price guide', url: 'https://www.pcgs.com/prices' },
+    { name: 'NGC coin explorer', url: 'https://www.ngccoin.com/coin-explorer/' },
   ],
   comicBook: [
     { name: 'GoCollect', url: 'https://gocollect.com' },
-    { name: 'eBay Sold Listings', url: 'https://www.ebay.com/sch/i.html?_nkw=comic+books&LH_Complete=1&LH_Sold=1' },
-    { name: 'CGC Census', url: 'https://www.cgccomics.com/census/' },
+    { name: 'CGC census', url: 'https://www.cgccomics.com/census/' },
   ],
   sportsMemorabilia: [
     { name: 'PSA', url: 'https://www.psacard.com' },
     { name: 'Heritage Auctions', url: 'https://www.ha.com' },
-    { name: 'eBay Sold Listings', url: 'https://www.ebay.com/sch/i.html?_nkw=sports+memorabilia&LH_Complete=1&LH_Sold=1' },
   ],
 };
 
-const Row = ({ label, value, valueColor, last }) => (
-  <View style={[styles.row, !last && styles.rowDivider]}>
-    <Text style={styles.rowLabel}>{label}</Text>
-    <Text style={[styles.rowValue, valueColor && { color: valueColor }]}>{value}</Text>
-  </View>
-);
+const conditionLabel = (c) => (c === 'None of the above' ? 'Works fine' : c);
 
+export default function EstimateScreen({ navigation, route }) {
+  const footerInset = useFooterInset();
+  const draft = route.params?.draft;
 
-export default function EstimateScreen() {
-  const route = useRoute();
-  const navigation = useNavigation();
-  const {
-    isGeneric = false,
-    category,
-    subcategory,
-    condition,
-    type,
-    source,
-    itemName: initialItemName,
-    acquisitionCost = 0,
-    marketPrice = null,
-    marketSampleSize = 0,
-  } = route.params || {};
-
-  const [showNameModal, setShowNameModal] = useState(false);
-  const [showErrorModal, setShowErrorModal] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
-  const [itemName, setItemName] = useState(initialItemName || '');
-
-  const hasValidParams = isGeneric ? !!condition : !!(subcategory && type);
-
-  const resetToHome = () =>
-    navigation.dispatch(
-      CommonActions.reset({
-        index: 0,
-        routes: [{ name: 'Home' }],
-      })
-    );
+  const [settings, setSettings] = useState({ platform: 'auto', minProfit: 10 });
+  const [name, setName] = useState(draft?.name ?? '');
+  const [editingName, setEditingName] = useState(false);
+  const [condition, setCondition] = useState(draft?.condition ?? 'Good');
+  const [costText, setCostText] = useState(draft?.costEntered ? String(draft.acquisitionCost) : '');
+  const [platform, setPlatform] = useState(null);
+  const [shippingText, setShippingText] = useState('');
+  const [plan, setPlan] = useState('auto');
+  const [userPriceText, setUserPriceText] = useState('');
+  const [market, setMarket] = useState({
+    marketPrice: draft?.marketPrice ?? null,
+    marketSampleSize: draft?.marketSampleSize ?? 0,
+    comps: draft?.comps ?? [],
+    searchQuery: draft?.searchQuery ?? draft?.name ?? '',
+  });
+  const [pricedName, setPricedName] = useState(draft?.name ?? '');
+  const [repricing, setRepricing] = useState(false);
+  const [notice, setNotice] = useState(
+    draft?.marketNote === 'offline' ? "Couldn't reach eBay, so this uses typical prices only."
+      : draft?.marketNote === 'capped' ? "Today's price-check limit is used up, so this uses typical prices only."
+      : null
+  );
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  const [tab, setTab] = useState('math');
+  const [adjustOpen, setAdjustOpen] = useState(false);
 
   useEffect(() => {
-    if (hasValidParams) return undefined;
-    setErrorMessage('Missing required information. Returning to home.');
-    setShowErrorModal(true);
-    const timer = setTimeout(() => {
-      navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'Home' }] }));
-    }, 2000);
-    return () => clearTimeout(timer);
-  }, [hasValidParams, navigation]);
+    getSettings().then(setSettings);
+  }, []);
 
-  const valuation = !hasValidParams ? {
-    estimatedValue: 0,
-    fixCost: 0,
-    postFixValue: 0,
-    profit: 0,
-    lowProfit: 0,
-    highProfit: 0,
-    demandScore: 0,
-    fixabilityScore: 0,
-    rating: 0,
-    usedMarketData: false,
-    marketSampleSize: 0,
-    insufficientData: false,
-  } : isGeneric ? calculateGenericValuation({
+  useEffect(() => {
+    if (draft) return undefined;
+    const t = setTimeout(() => navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'Home' }] })), 1500);
+    return () => clearTimeout(t);
+  }, [draft, navigation]);
+
+  const cost = parseMoney(costText);
+  const costError = costText.trim() && cost == null ? 'Enter a price like 12 or 12.50' : null;
+  const userPrice = parseMoney(userPriceText);
+  const shipping = parseMoney(shippingText);
+
+  const baseFields = useMemo(() => ({
+    ...draft,
+    name,
     condition,
-    acquisitionCost,
-    marketPrice,
-    marketSampleSize,
-  }) : calculateValuation({
-    category,
-    subcategory,
-    type,
-    condition,
-    acquisitionCost,
-    marketPrice,
-    marketSampleSize,
+    marketPrice: market.marketPrice,
+    marketSampleSize: market.marketSampleSize,
+    plan,
+  }), [draft, name, condition, market, plan]);
+
+  const platformFor = (value) => platform
+    || (settings.platform !== 'auto' ? settings.platform : null)
+    || suggestPlatform({ category: draft?.category, subcategory: draft?.subcategory, value });
+
+  const dealFor = (v, dealPlan) => ({
+    valuation: v,
+    cost: cost ?? 0,
+    platform: platformFor(v.asIsValue),
+    shipping,
+    category: draft?.category,
+    minProfit: settings.minProfit,
+    plan: dealPlan,
   });
 
-  const {
-    estimatedValue,
-    fixCost,
-    postFixValue,
-    profit,
-    lowProfit,
-    highProfit,
-    demandScore,
-    fixabilityScore,
-    rating,
-    usedMarketData,
-    marketSampleSize: usedSampleSize,
-    insufficientData,
-  } = valuation;
+  // A typed price belongs to the path on screen, and holds it there.
+  const pricedPath = draft && userPrice ? sellingPath(dealFor(valuationForItem(baseFields), plan)) : null;
+  const valuation = draft ? valuationForItem({ ...baseFields, userPrice: userPrice || null, userPriceFor: pricedPath }) : null;
+  const effectivePlatform = platformFor(valuation?.asIsValue);
+  const deal = valuation && evaluateDeal(dealFor(valuation, pricedPath ?? plan));
 
-  const noData = isGeneric && insufficientData;
-  const isCollectible = !isGeneric && category === 'collectibles';
-  const profitColor = profit >= 0 ? '#32CD32' : '#ff6b6b';
+  if (!draft || !valuation || !deal) {
+    return (
+      <Screen>
+        <ScreenHeader title="Estimate" onBack={() => navigation.goBack()} />
+        <View style={{ padding: GUTTER }}>
+          <Notice tone="error">Something went missing. Taking you home.</Notice>
+        </View>
+      </Screen>
+    );
+  }
 
-  const openTool = async (url) => {
+  const conditions = draft.isGeneric ? GENERIC_CONDITIONS : conditionOptions[draft.subcategory] || [];
+  const noPrice = valuation.insufficientData || valuation.needsSpecialist;
+  const verdict = VERDICTS[noPrice ? 'unknown' : deal.verdict];
+  const costEntered = cost != null;
+
+  const reprice = async () => {
+    const query = name.trim();
+    if (!query) return;
+    setRepricing(true);
+    setNotice(null);
     try {
-      if (await Linking.canOpenURL(url)) {
-        await Linking.openURL(url);
+      const result = await lookupMarket(query);
+      if (result.capped) setNotice(result.message);
+      else if (result.failed) setNotice("Couldn't check that name. Try again in a moment.");
+      else {
+        setMarket(result);
+        setPricedName(query);
+        if (!result.marketSampleSize) setNotice('No live listings matched that name. Try the brand and model.');
       }
-    } catch (error) {
-      if (__DEV__) {
-        console.error('Error opening URL:', error);
-      }
+    } catch {
+      setNotice("Couldn't reach eBay. Check your connection.");
+    } finally {
+      setRepricing(false);
     }
   };
 
-  const handleLog = async () => {
-    const finalName = itemName.trim();
-    if (!finalName) {
-      setShowNameModal(false);
-      setErrorMessage('Please give your item a name.');
-      setShowErrorModal(true);
-      return;
+  const save = async () => {
+    if (costError || !name.trim()) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const item = await saveLoggedItem({
+        name: name.trim(),
+        isGeneric: !!draft.isGeneric,
+        category: draft.category,
+        subcategory: draft.subcategory,
+        type: draft.type,
+        condition,
+        notes: draft.notes || '',
+        description: draft.description || '',
+        photo: draft.photo || null,
+        source: draft.source || '',
+        acquisitionCost: cost ?? 0,
+        marketPrice: market.marketPrice,
+        marketSampleSize: market.marketSampleSize,
+        comps: market.comps,
+        searchQuery: market.searchQuery,
+        platform: effectivePlatform,
+        shippingEst: shipping,
+        plan: deal.path,
+        userPrice: userPrice || null,
+        userPriceFor: pricedPath,
+        fixCostEst: valuation.fixCost || 0,
+      });
+      navigation.dispatch(CommonActions.reset({
+        index: 1,
+        routes: [{ name: 'Home' }, { name: 'Item', params: { id: item.id, justSaved: true } }],
+      }));
+    } catch {
+      setSaveError("Couldn't save. Your phone may be out of storage. Try again.");
+      setSaving(false);
     }
-
-    const base = {
-      name: finalName,
-      condition,
-      estimatedValue,
-      fixCost,
-      postFixValue,
-      acquisitionCost,
-      profit,
-      marketPrice,
-      marketSampleSize,
-      source: source || 'Custom Entry',
-      loggedAt: new Date().toISOString(),
-    };
-
-    await saveLoggedItem(isGeneric ? { ...base, isGeneric: true } : { ...base, category, subcategory, type });
-    setShowNameModal(false);
-    resetToHome();
   };
 
-  const onSave = () => {
-    // Manual mode: the user typed this name themselves. Smart mode: it's an AI guess, so let them check it.
-    if (initialItemName && !isGeneric) {
-      handleLog();
-    } else {
-      setShowNameModal(true);
-    }
+  const verdictLine = () => {
+    if (!costEntered) return `Sells for about ${formatMoney(deal.salePrice)}. Pay ${formatMoney(deal.maxBuy)} or less for a solid profit.`;
+    if (deal.verdict === 'buy') return `Good buy at ${formatMoney(cost, { cents: true })}, after fees and shipping.`;
+    if (deal.verdict === 'thin') return `Under your target. Offer ${formatMoney(deal.maxBuy)} or less.`;
+    if (deal.maxBuy <= 0) return "After fees and shipping there isn't enough left at any price.";
+    return `You'd lose money. Only worth it at ${formatMoney(deal.maxBuy)} or less.`;
   };
 
-  const renderCollectibles = () => (
-    <View style={styles.card}>
-      <Text style={styles.cardTitle}>Collectibles need a specialist</Text>
-      <Text style={styles.cardBody}>
-        Prices swing too much by grade and edition for a quick estimate. Check recent sold prices here:
-      </Text>
-      <View style={styles.toolList}>
-        {(COLLECTIBLE_TOOLS[subcategory] || GENERAL_TOOLS).map((tool) => (
-          <Pressable
-            key={tool.name}
-            style={({ pressed }) => [styles.toolItem, pressed && { opacity: 0.7 }]}
-            onPress={() => openTool(tool.url)}
-          >
-            <Text style={styles.toolText}>{tool.name}</Text>
-            <Feather name="external-link" size={scaleSize(15)} color="#FFD700" />
-          </Pressable>
-        ))}
-      </View>
-      <Text style={styles.metaText}>{humanize(category)} • {humanize(subcategory)} • {humanize(type)}</Text>
-      {acquisitionCost > 0 && <Text style={styles.metaText}>You paid {formatMoney(acquisitionCost)}</Text>}
+  const p = PLATFORMS[effectivePlatform];
+  const shipsIt = !p.local && p.sellerShips;
+  const adjustSummary = [
+    shipsIt ? `${formatMoney(deal.shipping)} shipping` : p.local ? 'Local pickup' : 'Buyer pays shipping',
+    userPrice ? `your price ${formatMoney(userPrice)}` : null,
+  ].filter(Boolean).join(' · ');
+
+  const statPay = (
+    <View style={styles.stat} key="pay">
+      <Text style={styles.statLabel}>Pay up to</Text>
+      <Text style={[styles.statValue, { color: colors.gold }]}>{formatMoney(deal.maxBuy)}</Text>
+    </View>
+  );
+  const statSecond = costEntered ? (
+    <View style={styles.stat} key="clear">
+      <Text style={styles.statLabel}>You clear</Text>
+      <Text style={[styles.statValue, { color: profitColor(deal.profit) }]}>{formatMoney(deal.profit)}</Text>
+      <Text style={styles.statSub}>likely {formatRange(deal.lowProfit, deal.highProfit)}</Text>
+    </View>
+  ) : (
+    <View style={styles.stat} key="sells">
+      <Text style={styles.statLabel}>Sells for</Text>
+      <Text style={styles.statValue}>{formatMoney(deal.salePrice)}</Text>
     </View>
   );
 
-  const renderNoData = () => (
-    <View style={styles.card}>
-      <Text style={styles.cardTitle}>Not enough market data</Text>
-      <Text style={styles.cardBody}>
-        We couldn't find enough current eBay listings for "{initialItemName}" to price it with confidence.
-        Try describing it more specifically (brand, model), or log it manually if it fits one of the categories.
-      </Text>
+  const specialist = (
+    <View>
+      {(SPECIALIST_TOOLS[draft.subcategory] || []).map((t) => (
+        <LinkRow key={t.name} icon="book-open" label={t.name} onPress={() => Linking.openURL(t.url)} />
+      ))}
+      <LinkRow icon="search" label="eBay sold listings" onPress={() => Linking.openURL(ebaySoldUrl(name))} last />
     </View>
   );
-
-  const renderEstimate = () => (
-    <>
-      <View style={styles.hero}>
-        <Text style={styles.heroLabel}>Estimated profit</Text>
-        <Text style={[styles.heroValue, { color: profitColor }]}>{formatMoney(profit)}</Text>
-        <Text style={styles.heroRange}>
-          Likely {formatMoney(lowProfit)} to {formatMoney(highProfit)}
-        </Text>
-        <Stars rating={rating} />
-        <Text style={styles.heroCaption}>Flip worthiness</Text>
-      </View>
-
-      <View style={styles.card}>
-        {isGeneric ? (
-          <>
-            <Row label="Est. resale value" value={formatMoney(postFixValue)} />
-            <Row label="You paid" value={formatMoney(Number(acquisitionCost) || 0)} />
-            <Row label="Condition" value={condition} />
-            <Row label="Live comps found" value={`${usedSampleSize} listings`} last />
-          </>
-        ) : (
-          <>
-            <Row label="Value once fixed" value={formatMoney(postFixValue)} />
-            <Row label="Value as-is" value={formatMoney(estimatedValue)} />
-            <Row label="Est. fix cost" value={formatMoney(fixCost)} />
-            <Row label="You paid" value={formatMoney(Number(acquisitionCost) || 0)} />
-            <Row label="Market demand" value={`${demandScore}/10`} />
-            <Row label="Fixability" value={`${fixabilityScore}/10`} last />
-          </>
-        )}
-      </View>
-
-      <Text style={styles.disclosureText}>
-        {usedMarketData
-          ? `Rough numbers, informed by ${usedSampleSize} current eBay listing${usedSampleSize === 1 ? '' : 's'}. Profit is before selling fees and shipping. Always check current prices before you buy.`
-          : 'Rough estimates from typical resale prices. Profit is before selling fees and shipping. Always check current prices before you buy.'}
-      </Text>
-    </>
+  const listings = valuation.needsSpecialist ? specialist : (
+    <Comps
+      comps={market.comps}
+      sampleSize={valuation.usedMarketData ? market.marketSampleSize : 0}
+      searchQuery={market.searchQuery || name}
+      usedTable={!draft.isGeneric}
+    />
   );
+  const sampleNote = valuation.usedMarketData && market.marketSampleSize
+    ? `${market.marketSampleSize} eBay listings`
+    : confidenceText(valuation.confidence);
 
   return (
-    <Screen>
-      <ScreenHeader title="Valuation" onBack={() => navigation.goBack()} />
+    <Screen style={{ paddingBottom: 0 }}>
+      <KeyboardSafe style={{ flex: 1 }}>
+        <ScreenHeader title="Worth it?" onBack={() => navigation.goBack()} />
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {isGeneric && initialItemName ? (
-          <View style={styles.itemBlock}>
-            <Text style={styles.itemEyebrow}>We read this as</Text>
-            <Text style={styles.itemTitle} numberOfLines={2}>{initialItemName}</Text>
-          </View>
-        ) : null}
-
-        {noData ? renderNoData() : isCollectible ? renderCollectibles() : renderEstimate()}
-      </ScrollView>
-
-      <View style={styles.footer}>
-        {!noData && (
-          <Pressable style={({ pressed }) => [styles.logBtn, pressed && { opacity: 0.9 }]} onPress={onSave}>
-            <Text style={styles.logBtnText}>Save to Inventory</Text>
-          </Pressable>
-        )}
-        <Pressable style={styles.ditchBtn} onPress={noData ? () => navigation.goBack() : resetToHome}>
-          <Text style={styles.ditchBtnText}>{noData ? 'Go Back & Retry' : 'Ditch It'}</Text>
-        </Pressable>
-      </View>
-
-      <Modal
-        visible={showNameModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowNameModal(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.modalOverlay}
-        >
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Name Your Item</Text>
-            <Text style={styles.modalSubtitle}>Give this gem a name to track it</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. Vintage Leather Jacket"
-              placeholderTextColor="rgba(255,255,255,0.3)"
-              value={itemName}
-              onChangeText={setItemName}
-              autoFocus
-              keyboardAppearance="dark"
-            />
-            <View style={styles.modalButtons}>
-              <Pressable
-                style={[styles.modalBtn, styles.modalCancelBtn]}
-                onPress={() => setShowNameModal(false)}
-              >
-                <Text style={styles.modalBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.modalBtn, styles.modalSaveBtn]}
-                onPress={handleLog}
-              >
-                <Text style={[styles.modalBtnText, { color: '#001f3f' }]}>Save</Text>
-              </Pressable>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <View style={styles.itemHead}>
+            <ItemThumb item={draft} size={56} />
+            <View style={{ flex: 1 }}>
+              {editingName ? (
+                <TextInput
+                  value={name}
+                  onChangeText={setName}
+                  autoFocus
+                  onBlur={() => setEditingName(false)}
+                  onSubmitEditing={() => setEditingName(false)}
+                  style={styles.nameInput}
+                  keyboardAppearance="dark"
+                  maxLength={60}
+                  returnKeyType="done"
+                  accessibilityLabel="Item name"
+                />
+              ) : (
+                <Pressable onPress={() => setEditingName(true)} style={styles.nameRow} accessibilityRole="button" accessibilityLabel={`Edit name, ${name}`}>
+                  <Text style={styles.name} numberOfLines={2}>{name || 'Untitled'}</Text>
+                  <Feather name="edit-2" size={scaleSize(13)} color={colors.gold} />
+                </Pressable>
+              )}
+              {name.trim() && name.trim() !== pricedName ? (
+                <Pressable onPress={reprice} disabled={repricing} style={styles.reprice} accessibilityRole="button" hitSlop={8}>
+                  {repricing ? <ActivityIndicator size="small" color={colors.gold} /> : <Feather name="refresh-cw" size={scaleSize(12)} color={colors.gold} />}
+                  <Text style={styles.repriceText}>Re-check price for this name</Text>
+                </Pressable>
+              ) : draft.notes ? (
+                <Text style={styles.notes} numberOfLines={1}>{draft.notes}</Text>
+              ) : null}
             </View>
           </View>
-        </KeyboardAvoidingView>
-      </Modal>
 
-      <Modal
-        visible={showErrorModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowErrorModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, styles.errorModalContent]}>
-            <View style={styles.errorIconContainer}>
-              <Feather name="alert-circle" size={scaleSize(32)} color="#ff4444" />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow} accessibilityLabel="Condition">
+            <Text style={styles.inlineLabel}>Condition</Text>
+            {conditions.map((c) => (
+              <Chip key={c} small label={conditionLabel(c)} selected={condition === c} onPress={() => setCondition(c)} />
+            ))}
+          </ScrollView>
+
+          {notice ? <Notice tone="warn">{notice}</Notice> : null}
+
+          <View style={[styles.hero, { borderColor: `${verdict.color}55` }]}>
+            <View style={styles.heroTop}>
+              <View style={[styles.verdictPill, { backgroundColor: verdict.soft }]}>
+                <Feather name={verdict.icon} size={scaleSize(14)} color={verdict.color} />
+                <Text style={[styles.verdictText, { color: verdict.color }]}>{verdict.label}</Text>
+              </View>
+              {!noPrice ? <Text style={styles.sampleNote} numberOfLines={1}>{sampleNote}</Text> : null}
             </View>
-            <Text style={styles.modalTitle}>Error</Text>
-            <Text style={styles.modalSubtitle}>{errorMessage}</Text>
+
+            {noPrice ? (
+              <>
+                <Text style={styles.heroBody}>
+                  {valuation.needsSpecialist
+                    ? 'Collectibles swing too much by grade and edition for a quick number. Check a guide under Listings, then set your own price.'
+                    : 'Not enough live listings to price this. Add the brand and model to the name, or set your own price.'}
+                </Text>
+                <Button title="Set my own price" icon="edit-3" variant="secondary" onPress={() => setAdjustOpen(true)} style={{ marginTop: scaleSize(14) }} />
+              </>
+            ) : (
+              <>
+                <View style={styles.stats}>
+                  {costEntered ? [statSecond, statPay] : [statPay, statSecond]}
+                </View>
+                <Text style={styles.heroBody}>{verdictLine()}</Text>
+              </>
+            )}
+
+            <View style={styles.costRow}>
+              <Text style={styles.costLabel}>Price tag</Text>
+              <View style={[styles.costInputWrap, costError && { borderColor: colors.red }]}>
+                <Text style={styles.costPrefix}>$</Text>
+                <TextInput
+                  value={costText}
+                  onChangeText={setCostText}
+                  placeholder="0"
+                  placeholderTextColor={colors.placeholder}
+                  keyboardType="decimal-pad"
+                  returnKeyType="done"
+                  keyboardAppearance="dark"
+                  style={styles.costInput}
+                  accessibilityLabel="Price tag or what you paid"
+                />
+              </View>
+            </View>
+            {costError ? <Text style={styles.costError}>{costError}</Text> : null}
+          </View>
+
+          {!noPrice && deal.fixed ? (
+            <View style={{ gap: scaleSize(8) }}>
+              <Segmented
+                accessibilityLabel="Fix it or sell as-is"
+                value={deal.path}
+                onChange={setPlan}
+                options={[
+                  { key: 'asIs', label: 'Sell as-is', sub: formatMoney(deal.asIs.profit), subColor: profitColor(deal.asIs.profit), badge: deal.fixRecommended ? null : 'Best' },
+                  { key: 'fix', label: 'Fix first', sub: formatMoney(deal.fixed.profit), subColor: profitColor(deal.fixed.profit), badge: deal.fixRecommended ? 'Best' : null },
+                ]}
+              />
+              <Text style={styles.small}>
+                {deal.fixRecommended
+                  ? `A repair of about ${formatMoney(deal.fixed.fixCost)} adds ${formatMoney(deal.fixed.profit - deal.asIs.profit)}, if you can do it yourself.`
+                  : `The repair (about ${formatMoney(deal.fixed.fixCost)}) costs about what it adds.`}
+              </Text>
+            </View>
+          ) : null}
+
+          {!noPrice ? (
             <Pressable
-              style={[styles.modalBtn, styles.modalCancelBtn]}
-              onPress={() => setShowErrorModal(false)}
+              onPress={() => setAdjustOpen(true)}
+              style={({ pressed }) => [styles.adjust, pressed && { opacity: 0.8 }]}
+              accessibilityRole="button"
+              accessibilityLabel={`Selling on ${p.label}, ${adjustSummary}. Adjust`}
             >
-              <Text style={styles.modalBtnText}>OK</Text>
+              <View style={styles.adjustIcon}>
+                <Feather name={p.local ? 'map-pin' : 'truck'} size={scaleSize(15)} color={colors.gold} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.adjustTitle}>Selling on {p.label}</Text>
+                <Text style={styles.adjustSub} numberOfLines={1}>{adjustSummary}</Text>
+              </View>
+              <Text style={styles.adjustLink}>Adjust</Text>
+              <Feather name="chevron-right" size={scaleSize(16)} color={colors.textMuted} />
             </Pressable>
-          </View>
+          ) : null}
+
+          <Card style={styles.tabsCard}>
+            {noPrice ? listings : (
+              <>
+                <Segmented
+                  accessibilityLabel="Details"
+                  value={tab}
+                  onChange={setTab}
+                  options={[{ key: 'math', label: 'The math' }, { key: 'listings', label: 'Listings' }]}
+                />
+                <View style={{ marginTop: scaleSize(8) }}>
+                  {tab === 'math'
+                    ? <DealReceipt deal={deal} platform={effectivePlatform} cost={cost ?? 0} costEntered={costEntered} />
+                    : listings}
+                </View>
+              </>
+            )}
+          </Card>
+
+          <Text style={styles.disclaimer}>Estimates, not promises. Check sold prices before you spend real money.</Text>
+
+          {saveError ? <Notice tone="error">{saveError}</Notice> : null}
+        </ScrollView>
+
+        <View style={[styles.footer, { paddingBottom: footerInset + scaleSize(10) }]}>
+          <Button
+            title="Pass"
+            variant="ghost"
+            style={styles.passBtn}
+            accessibilityLabel="Pass on it"
+            onPress={() => navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'Home' }] }))}
+          />
+          <Button title="Save to inventory" icon="plus" onPress={save} loading={saving} disabled={!!costError || !name.trim()} style={{ flex: 1 }} />
         </View>
-      </Modal>
+      </KeyboardSafe>
+
+      <Sheet visible={adjustOpen} onClose={() => setAdjustOpen(false)} title="Adjust the numbers">
+        <View style={styles.sheetBody}>
+          {!noPrice ? (
+            <PlatformPicker
+              platform={effectivePlatform}
+              onChange={setPlatform}
+              shippingText={shippingText}
+              onShippingChange={setShippingText}
+              category={draft.category}
+            />
+          ) : null}
+          <MoneyField
+            label="Your own sale price"
+            value={userPriceText}
+            onChangeText={setUserPriceText}
+            placeholder={noPrice ? 'What it sells for' : String(Math.round(deal.salePrice))}
+            hint="What you expect it to sell for. Replaces our estimate."
+          />
+          <Button title="Done" onPress={() => setAdjustOpen(false)} />
+        </View>
+      </Sheet>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: GUTTER,
-    paddingTop: scaleSize(4),
-    paddingBottom: scaleSize(20),
-    gap: scaleSize(16),
-  },
-  itemBlock: {
-    gap: scaleSize(2),
-  },
-  itemEyebrow: {
-    color: 'rgba(255,255,255,0.42)',
-    fontSize: scaleFont(11),
-    fontFamily: 'Poppins-SemiBold',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-  },
-  itemTitle: {
-    color: '#fff',
-    fontSize: scaleFont(20),
-    fontFamily: 'Poppins-SemiBold',
-  },
-  hero: {
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.045)',
-    borderRadius: scaleSize(20),
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
-    paddingVertical: scaleSize(24),
-    paddingHorizontal: scaleSize(16),
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    elevation: 4,
-  },
-  heroLabel: {
-    color: 'rgba(255,255,255,0.42)',
-    fontSize: scaleFont(11),
-    fontFamily: 'Poppins-SemiBold',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-  },
-  heroValue: {
-    fontSize: scaleFont(48),
-    lineHeight: scaleFont(70),
-    fontFamily: 'Poppins-SemiBold',
-    marginTop: scaleSize(2),
-  },
-  heroRange: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: scaleFont(13),
-    fontFamily: 'Poppins-Regular',
-    marginBottom: scaleSize(16),
-  },
-
-  heroCaption: {
-    color: 'rgba(255,255,255,0.42)',
-    fontSize: scaleFont(11),
-    fontFamily: 'Poppins-Regular',
-    marginTop: scaleSize(6),
-  },
-  card: {
-    backgroundColor: 'rgba(255,255,255,0.045)',
-    borderRadius: scaleSize(20),
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
-    paddingHorizontal: scaleSize(18),
-    paddingVertical: scaleSize(6),
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: scaleSize(13),
-    gap: scaleSize(12),
-  },
-  rowDivider: {
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.07)',
-  },
-  rowLabel: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: scaleFont(14),
-    fontFamily: 'Poppins-Regular',
-  },
-  rowValue: {
-    color: '#fff',
-    fontSize: scaleFont(15),
-    fontFamily: 'Poppins-SemiBold',
-  },
-  cardTitle: {
-    color: '#fff',
+  scroll: { paddingHorizontal: GUTTER, paddingTop: scaleSize(2), paddingBottom: scaleSize(24), gap: scaleSize(14) },
+  itemHead: { flexDirection: 'row', alignItems: 'center', gap: scaleSize(14) },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: scaleSize(8) },
+  name: { flexShrink: 1, color: colors.text, fontFamily: fonts.bold, fontSize: scaleFont(18), lineHeight: scaleFont(25) },
+  nameInput: {
+    color: colors.text,
+    fontFamily: fonts.bold,
     fontSize: scaleFont(18),
-    fontFamily: 'Poppins-SemiBold',
-    marginTop: scaleSize(14),
-    marginBottom: scaleSize(6),
+    borderBottomWidth: 1,
+    borderBottomColor: colors.gold,
+    paddingVertical: scaleSize(4),
   },
-  cardBody: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: scaleFont(14),
-    fontFamily: 'Poppins-Regular',
-    lineHeight: scaleSize(21),
-    marginBottom: scaleSize(14),
+  notes: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: scaleFont(12.5), marginTop: scaleSize(2) },
+  reprice: { flexDirection: 'row', alignItems: 'center', gap: scaleSize(6), marginTop: scaleSize(4), minHeight: 24 },
+  repriceText: { color: colors.gold, fontFamily: fonts.bold, fontSize: scaleFont(12.5) },
+  chipRow: { gap: scaleSize(8), paddingRight: scaleSize(20), alignItems: 'center' },
+  inlineLabel: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: scaleFont(12.5), marginRight: scaleSize(2) },
+  hero: {
+    backgroundColor: colors.card,
+    borderRadius: scaleSize(20),
+    borderWidth: 1,
+    padding: scaleSize(16),
+    paddingBottom: scaleSize(14),
   },
-  toolList: {
-    gap: scaleSize(8),
-    marginBottom: scaleSize(14),
-  },
-  toolItem: {
+  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: scaleSize(10) },
+  verdictPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    paddingVertical: scaleSize(13),
-    paddingHorizontal: scaleSize(14),
+    gap: scaleSize(6),
+    paddingHorizontal: scaleSize(11),
+    paddingVertical: scaleSize(5),
+    borderRadius: 999,
+  },
+  verdictText: { fontFamily: fonts.bold, fontSize: scaleFont(14) },
+  sampleNote: { flexShrink: 1, color: colors.textMuted, fontFamily: fonts.regular, fontSize: scaleFont(12) },
+  stats: { flexDirection: 'row', marginTop: scaleSize(12), gap: scaleSize(16) },
+  stat: { flex: 1 },
+  statLabel: { color: colors.textMuted, fontFamily: fonts.bold, fontSize: scaleFont(10.5), textTransform: 'uppercase', letterSpacing: 0.8 },
+  statValue: { color: colors.text, fontFamily: fonts.bold, fontSize: scaleFont(34), lineHeight: scaleFont(46), fontVariant: ['tabular-nums'] },
+  statSub: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: scaleFont(12), marginTop: scaleSize(-4) },
+  heroBody: { color: colors.textSecondary, fontFamily: fonts.regular, fontSize: scaleFont(13.5), lineHeight: scaleFont(20), marginTop: scaleSize(8) },
+  costRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSize(12),
+    marginTop: scaleSize(14),
+    paddingTop: scaleSize(12),
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.18)',
+  },
+  costLabel: { flex: 1, color: colors.text, fontFamily: fonts.bold, fontSize: scaleFont(14.5) },
+  costInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: scaleSize(132),
+    backgroundColor: 'rgba(0,0,0,0.22)',
     borderRadius: scaleSize(12),
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
+    borderColor: 'rgba(255,255,255,0.16)',
+    paddingHorizontal: scaleSize(12),
   },
-  toolText: {
-    color: '#fff',
-    fontSize: scaleFont(14),
-    fontFamily: 'Poppins-Regular',
+  costPrefix: { color: colors.textSecondary, fontFamily: fonts.bold, fontSize: scaleFont(16), marginRight: scaleSize(4) },
+  costInput: { flex: 1, color: colors.text, fontFamily: fonts.bold, fontSize: scaleFont(17), minHeight: 44, paddingVertical: scaleSize(8), textAlign: 'right' },
+  costError: { color: colors.red, fontFamily: fonts.regular, fontSize: scaleFont(12), marginTop: scaleSize(6), textAlign: 'right' },
+  small: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: scaleFont(12.5), lineHeight: scaleFont(18), paddingHorizontal: scaleSize(4) },
+  adjust: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSize(12),
+    padding: scaleSize(12),
+    paddingRight: scaleSize(14),
+    borderRadius: scaleSize(16),
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
   },
-  metaText: {
-    color: 'rgba(255,255,255,0.42)',
-    fontSize: scaleFont(12),
-    fontFamily: 'Poppins-Regular',
-    marginBottom: scaleSize(10),
+  adjustIcon: {
+    width: scaleSize(34),
+    height: scaleSize(34),
+    borderRadius: scaleSize(10),
+    backgroundColor: colors.raised,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  disclosureText: {
-    color: 'rgba(255,255,255,0.35)',
-    fontSize: scaleFont(11),
-    fontFamily: 'Poppins-Regular',
-    textAlign: 'center',
-    lineHeight: scaleSize(16),
-    paddingHorizontal: scaleSize(8),
-  },
+  adjustTitle: { color: colors.text, fontFamily: fonts.bold, fontSize: scaleFont(14) },
+  adjustSub: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: scaleFont(12) },
+  adjustLink: { color: colors.gold, fontFamily: fonts.bold, fontSize: scaleFont(13) },
+  tabsCard: { padding: scaleSize(12), paddingBottom: scaleSize(6) },
+  disclaimer: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: scaleFont(11.5), lineHeight: scaleFont(17), textAlign: 'center' },
   footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scaleSize(10),
     paddingHorizontal: GUTTER,
     paddingTop: scaleSize(12),
-    paddingBottom: scaleSize(8),
-    gap: scaleSize(4),
+    backgroundColor: colors.navyDeep,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
   },
-  logBtn: {
-    backgroundColor: '#FFD700',
-    paddingVertical: scaleSize(16),
-    borderRadius: scaleSize(14),
-    alignItems: 'center',
-    shadowColor: '#FFD700',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.35,
-    shadowRadius: 14,
-    elevation: 6,
-  },
-  logBtnText: {
-    color: '#001f3f',
-    fontFamily: 'Poppins-SemiBold',
-    fontSize: scaleFont(16),
-  },
-  ditchBtn: {
-    paddingVertical: scaleSize(12),
-    alignItems: 'center',
-  },
-  ditchBtnText: {
-    color: 'rgba(255,255,255,0.5)',
-    fontFamily: 'Poppins-SemiBold',
-    fontSize: scaleFont(14),
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.85)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: scaleSize(24),
-  },
-  modalContent: {
-    backgroundColor: '#001a35',
-    borderRadius: scaleSize(22),
-    padding: scaleSize(22),
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    width: '100%',
-    maxWidth: getResponsiveValue(scaleSize(320), scaleSize(360), scaleSize(400)),
-  },
-  errorModalContent: {
-    alignItems: 'center',
-  },
-  errorIconContainer: {
-    width: scaleSize(64),
-    height: scaleSize(64),
-    borderRadius: scaleSize(32),
-    backgroundColor: 'rgba(255, 68, 68, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: scaleSize(20),
-  },
-  modalTitle: {
-    color: '#fff',
-    fontSize: scaleFont(20),
-    fontFamily: 'Poppins-SemiBold',
-    marginBottom: scaleSize(8),
-  },
-  modalSubtitle: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: scaleFont(14),
-    fontFamily: 'Poppins-Regular',
-    marginBottom: scaleSize(24),
-    textAlign: 'center',
-    lineHeight: scaleSize(20),
-  },
-  input: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderRadius: scaleSize(12),
-    padding: scaleSize(16),
-    color: '#fff',
-    fontFamily: 'Poppins-Regular',
-    fontSize: scaleFont(16),
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    marginBottom: scaleSize(24),
-  },
-  modalButtons: {
-    flexDirection: 'row',
-    gap: scaleSize(12),
-  },
-  modalBtn: {
-    flex: 1,
-    paddingVertical: scaleSize(14),
-    borderRadius: scaleSize(12),
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalCancelBtn: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  modalSaveBtn: {
-    backgroundColor: '#FFD700',
-  },
-  modalBtnText: {
-    color: '#fff',
-    fontFamily: 'Poppins-SemiBold',
-    fontSize: scaleFont(14),
-  },
+  passBtn: { paddingHorizontal: scaleSize(18), minHeight: 50 },
+  sheetBody: { gap: scaleSize(18), paddingBottom: scaleSize(8) },
 });

@@ -1,614 +1,209 @@
-import React, { useState, useCallback } from 'react';
-import {
-  View,
-  Text,
-  FlatList,
-  StyleSheet,
-  Pressable,
-
-  Linking,
-  Modal,
-} from 'react-native';
-import Screen, { ScreenHeader, GUTTER, useBottomInset } from '../components/Screen';
-import { humanize } from '../utils/format';
-import { Feather } from '@expo/vector-icons';
+import React, { useCallback, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, Pressable, FlatList, TextInput, Share } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { 
-  getLoggedItems, 
-  updateItemStatus, 
-  deleteItem, 
-  getSavedSpots, 
-  removeSavedSpot 
-} from '../utils/logManager';
-import { valuationForItem, getValueRange, formatMoney } from '../utils/valuation';
-import { scaleFont, scaleSize, getResponsiveValue } from '../utils/responsive';
+import { Feather } from '@expo/vector-icons';
+import Screen, { ScreenHeader, GUTTER, useBottomInset } from '../components/Screen';
+import ItemThumb from '../components/ItemThumb';
+import { Button, Chip, Notice } from '../components/ui';
+import { colors, fonts, STATUS_COLORS } from '../constants/theme';
+import { STATUSES, STATUS_LABELS, toCsv } from '../utils/items';
+import { itemProfit, summarize, formatMoney } from '../utils/money';
+import { getLoggedItems, getSettings } from '../utils/logManager';
+import { scaleFont, scaleSize } from '../utils/responsive';
 
-const statusColors = {
-  Found: '#1E90FF',
-  Fixed: '#32CD32',
-  Flipped: '#FFD700',
-};
-
-const statusOrder = ['Found', 'Fixed', 'Flipped'];
-
-// Prefers real numbers the user entered, falling back to the estimate.
-const getItemFinancials = (item) => {
-  const val = valuationForItem(item);
-  return {
-    fixCost: item.fixCost !== undefined ? item.fixCost : val.fixCost,
-    postFixValue: item.postFixValue || val.postFixValue,
-    acquisitionCost: item.acquisitionCost || 0,
-  };
-};
-
-export default function MyFindsScreen({ navigation }) {
+export default function MyFindsScreen({ navigation, route }) {
   const bottomInset = useBottomInset();
-  const [activeTab, setActiveTab] = useState('inventory'); // 'inventory' or 'leads'
-  const [inventory, setInventory] = useState([]);
-  const [leads, setLeads] = useState([]);
-  const [showDeleteItemModal, setShowDeleteItemModal] = useState(false);
-  const [showDeleteLeadModal, setShowDeleteLeadModal] = useState(false);
-  const [itemToDelete, setItemToDelete] = useState(null);
-  const [leadToDelete, setLeadToDelete] = useState(null);
+  const [items, setItems] = useState([]);
+  const [settings, setSettings] = useState({ minProfit: 10 });
+  const [filter, setFilter] = useState(route.params?.filter || 'all');
+  const [query, setQuery] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState(null);
 
-  useFocusEffect(
-    useCallback(() => {
-      loadData();
-    }, [activeTab])
-  );
-
-  const loadData = async () => {
-    if (activeTab === 'inventory') {
-      const items = await getLoggedItems();
-      setInventory(items);
-    } else {
-      const spots = await getSavedSpots();
-      setLeads(spots);
-    }
-  };
-
-  const handleToggleStatus = async (item) => {
-    const currentIndex = statusOrder.indexOf(item.status);
-    const nextStatus = statusOrder[(currentIndex + 1) % statusOrder.length];
-    await updateItemStatus(item.id, nextStatus);
-    loadData();
-  };
-
-  const handleDeleteItem = (item) => {
-    setItemToDelete(item);
-    setShowDeleteItemModal(true);
-  };
-
-  const confirmDeleteItem = async () => {
-    if (itemToDelete) {
-      await deleteItem(itemToDelete.id);
-      setShowDeleteItemModal(false);
-      setItemToDelete(null);
-      loadData();
-    }
-  };
-
-  const handleDeleteLead = (lead) => {
-    setLeadToDelete(lead);
-    setShowDeleteLeadModal(true);
-  };
-
-  const confirmDeleteLead = async () => {
-    if (leadToDelete) {
-      await removeSavedSpot(leadToDelete.id);
-      setShowDeleteLeadModal(false);
-      setLeadToDelete(null);
-      loadData();
-    }
-  };
-
-  const openInMaps = (lat, lng) => {
-    const url = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
-    Linking.openURL(url);
-  };
-
-  const calculateStats = () => {
-    const active = inventory.filter(i => i.status !== 'Flipped');
-    const flipped = inventory.filter(i => i.status === 'Flipped');
-
-    let potentialProfitLow = 0;
-    let potentialProfitHigh = 0;
-    active.forEach((i) => {
-      const { fixCost, postFixValue, acquisitionCost } = getItemFinancials(i);
-      const { lowValue, highValue } = getValueRange(postFixValue, i.subcategory);
-      potentialProfitLow += lowValue - fixCost - acquisitionCost;
-      potentialProfitHigh += highValue - fixCost - acquisitionCost;
-    });
-
-    const totalEarned = flipped.reduce((sum, i) => {
-      if (i.sellPrice !== undefined && i.sellPrice !== null) {
-        return sum + i.sellPrice - (i.fixCost !== undefined ? i.fixCost : 0) - (i.acquisitionCost || 0);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [list, s] = await Promise.all([getLoggedItems(), getSettings()]);
+        if (!active) return;
+        setItems(list);
+        setSettings(s);
+        setError(null);
+      } catch {
+        if (active) setError("Couldn't load your inventory.");
+      } finally {
+        if (active) setLoaded(true);
       }
-      return sum + valuationForItem(i).profit;
-    }, 0);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []));
 
-    return { potentialProfitLow, potentialProfitHigh, totalEarned };
+  const profits = useMemo(() => new Map(items.map((i) => [i.id, itemProfit(i, settings)])), [items, settings]);
+  const summary = useMemo(() => summarize(items, settings), [items, settings]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter((i) =>
+      (filter === 'all' || i.status === filter) &&
+      (!q || `${i.name} ${i.notes || ''} ${i.source || ''}`.toLowerCase().includes(q)));
+  }, [items, filter, query]);
+
+  const exportCsv = async () => {
+    try {
+      await Share.share({ message: toCsv(items, (i) => profits.get(i.id)), title: 'FlipHQ inventory' });
+    } catch {
+      setError("Couldn't open the share sheet.");
+    }
   };
 
-  const stats = calculateStats();
-
-  const renderInventoryItem = ({ item }) => {
-    const {
-      fixCost: fixCostToUse,
-      postFixValue: postFixValueToUse,
-      acquisitionCost,
-    } = getItemFinancials(item);
-
-    const hasSellPrice = item.status === 'Flipped' && item.sellPrice !== undefined && item.sellPrice !== null;
-    const profit = (hasSellPrice ? item.sellPrice : postFixValueToUse) - fixCostToUse - acquisitionCost;
-
+  const renderItem = ({ item }) => {
+    const p = profits.get(item.id);
     return (
-      <Pressable 
-        style={[styles.card, { borderLeftColor: statusColors[item.status] }]}
-        onLongPress={() => handleDeleteItem(item)}
+      <Pressable
+        onPress={() => navigation.navigate('Item', { id: item.id })}
+        style={({ pressed }) => [styles.row, pressed && { opacity: 0.85 }]}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.name}, ${STATUS_LABELS[item.status]}, ${p.unknown ? 'no price' : `${p.actual ? 'profit' : 'expected profit'} ${formatMoney(p.profit)}`}`}
       >
-        <View style={styles.cardHeader}>
-          <View style={styles.cardTitleContainer}>
-            <Text style={styles.itemName} numberOfLines={1} ellipsizeMode="tail">{item.name}</Text>
-            <Text style={styles.itemCategory}>{item.isGeneric ? item.condition : `${humanize(item.category)} • ${humanize(item.subcategory)}`}</Text>
+        <ItemThumb item={item} size={48} />
+        <View style={styles.rowBody}>
+          <Text style={styles.rowName} numberOfLines={1}>{item.name}</Text>
+          <View style={styles.rowMeta}>
+            <View style={[styles.dot, { backgroundColor: STATUS_COLORS[item.status] }]} />
+            <Text style={[styles.rowStatus, { color: STATUS_COLORS[item.status] }]}>{STATUS_LABELS[item.status]}</Text>
+            <Text style={styles.rowDate}>· {new Date(item.soldAt || item.loggedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</Text>
           </View>
-          <Pressable 
-            onPress={() => handleToggleStatus(item)}
-            style={[styles.statusBadge, { backgroundColor: statusColors[item.status] + '20' }]}
-          >
-            <Text style={[styles.statusText, { color: statusColors[item.status] }]}>{item.status}</Text>
-          </Pressable>
         </View>
-        <View style={styles.cardFooter}>
-          <View style={styles.statBox}>
-            <Text style={styles.statLabel}>
-              {item.status === 'Flipped' && item.sellPrice !== undefined ? 'Sold For' : 'Value'}
-            </Text>
-            <Text style={styles.statValue}>
-              ${item.status === 'Flipped' && item.sellPrice !== undefined ? item.sellPrice : postFixValueToUse}
-            </Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={styles.statLabel}>Fix Cost</Text>
-            <Text style={styles.statValue}>${fixCostToUse}</Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={styles.statLabel}>Profit</Text>
-            <Text style={[styles.statValue, { color: profit >= 0 ? '#32CD32' : '#ff4444' }]}>
-              {formatMoney(Math.round(profit))}
-            </Text>
-          </View>
+        <View style={styles.rowRight}>
+          <Text style={[styles.rowProfit, { color: p.unknown ? colors.textMuted : p.profit < 0 ? colors.red : p.actual ? colors.green : colors.text }]}>
+            {p.unknown ? '—' : formatMoney(p.profit)}
+          </Text>
+          <Text style={styles.rowProfitLabel}>{p.actual ? 'profit' : 'expected'}</Text>
         </View>
       </Pressable>
     );
   };
 
-  const renderLeadItem = ({ item }) => (
-    <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <View style={styles.cardTitleContainer}>
-          <Text style={styles.itemName} numberOfLines={1} ellipsizeMode="tail">{item.name}</Text>
-          <Text style={styles.itemCategory}>{item.address}</Text>
-        </View>
-        <Pressable 
-          onPress={() => handleDeleteLead(item)}
-          style={styles.deleteLeadBtn}
-        >
-          <Feather name="x" size={scaleSize(18)} color="rgba(255,255,255,0.3)" />
-        </Pressable>
-      </View>
-      <View style={styles.actionRow}>
-        <Pressable 
-          onPress={() => openInMaps(item.lat, item.lng)}
-          style={styles.leadActionBtn}
-        >
-          <Feather name="navigation" size={scaleSize(14)} color="#FFD700" />
-          <Text style={styles.leadActionText}>Navigate</Text>
-        </Pressable>
-        <Pressable 
-          onPress={() => navigation.navigate('Log', { fromSpot: item.name })}
-          style={[styles.leadActionBtn, { borderColor: 'rgba(255,255,255,0.1)' }]}
-        >
-          <Feather name="edit-2" size={scaleSize(14)} color="#fff" />
-          <Text style={[styles.leadActionText, { color: '#fff' }]}>Log Item</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
+  const counts = { all: items.length, ...summary.counts };
 
   return (
     <Screen scroll>
-      <ScreenHeader title="My Finds" onBack={() => navigation.goBack()} />
-
-      <View style={styles.tabContainer}>
-        <Pressable 
-          onPress={() => setActiveTab('inventory')}
-          style={[styles.tab, activeTab === 'inventory' && styles.activeTab]}
-        >
-          <Text style={[styles.tabText, activeTab === 'inventory' && styles.activeTabText]}>Inventory</Text>
-        </Pressable>
-        <Pressable 
-          onPress={() => setActiveTab('leads')}
-          style={[styles.tab, activeTab === 'leads' && styles.activeTab]}
-        >
-          <Text style={[styles.tabText, activeTab === 'leads' && styles.activeTabText]}>Leads</Text>
-        </Pressable>
-      </View>
-
-      {activeTab === 'inventory' && inventory.length > 0 && (
-        <View style={styles.statsHeader}>
-          <View style={styles.summaryBox}>
-            <Text style={styles.summaryLabel}>Potential Profit</Text>
-            <Text style={styles.summaryValue}>{formatMoney(stats.potentialProfitLow)} – {formatMoney(stats.potentialProfitHigh)}</Text>
-          </View>
-          <View style={styles.summaryDivider} />
-          <View style={styles.summaryBox}>
-            <Text style={styles.summaryLabel}>Total Earned</Text>
-            <Text style={[styles.summaryValue, { color: '#FFD700' }]}>{formatMoney(Math.round(stats.totalEarned))}</Text>
-          </View>
-        </View>
-      )}
-
-      <FlatList
-        data={activeTab === 'inventory' ? inventory : leads}
-        keyExtractor={(item) => item.id}
-        renderItem={activeTab === 'inventory' ? renderInventoryItem : renderLeadItem}
-        contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset + scaleSize(24) }]}
-        ListHeaderComponent={
-          activeTab === 'inventory' && inventory.length > 0 ? (
-            <View style={styles.disclosureContainer}>
-              <Text style={styles.disclosureText}>Hold item to delete</Text>
-            </View>
-          ) : null
-        }
-        ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Feather 
-              name={activeTab === 'inventory' ? "box" : "map-pin"} 
-              size={scaleSize(48)} 
-              color="rgba(255,255,255,0.1)" 
-            />
-            <Text style={styles.emptyText}>
-              {activeTab === 'inventory' 
-                ? "No items logged yet. Spotted a gem? Log it!" 
-                : "No leads saved. Head to the Find screen to scout some spots!"}
-            </Text>
-            <Pressable 
-              onPress={() => navigation.navigate(activeTab === 'inventory' ? 'Log' : 'Find')}
-              style={styles.emptyBtn}
-            >
-              <Text style={styles.emptyBtnText}>
-                {activeTab === 'inventory' ? "Go Log Item" : "Start Scouting"}
-              </Text>
-            </Pressable>
-          </View>
-        }
+      <ScreenHeader
+        title="Inventory"
+        subtitle={items.length ? `${formatMoney(summary.realized)} made · ${formatMoney(summary.potential)} expected` : undefined}
+        onBack={() => navigation.goBack()}
+        right={items.length ? (
+          <Pressable onPress={exportCsv} hitSlop={10} accessibilityLabel="Export inventory as CSV">
+            <Feather name="share" size={scaleSize(19)} color={colors.gold} />
+          </Pressable>
+        ) : null}
       />
 
-      {/* Delete Item Modal */}
-      <Modal
-        visible={showDeleteItemModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowDeleteItemModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { borderColor: 'rgba(255, 68, 68, 0.3)' }]}>
-            <View style={styles.deleteIconContainer}>
-              <Feather name="alert-triangle" size={scaleSize(32)} color="#ff4444" />
-            </View>
-            
-            <Text style={styles.modalTitle}>Delete Item?</Text>
-            <Text style={styles.modalSubtitle}>
-              Are you sure you want to remove "{itemToDelete?.name}"? This cannot be undone.
-            </Text>
-
-            <View style={styles.modalActionRow}>
-              <Pressable 
-                style={[styles.modalBtn, styles.modalCancelBtn]}
-                onPress={() => {
-                  setShowDeleteItemModal(false);
-                  setItemToDelete(null);
-                }}
-              >
-                <Text style={styles.modalBtnText}>Cancel</Text>
-              </Pressable>
-              
-              <Pressable 
-                style={[styles.modalBtn, styles.modalConfirmBtn]}
-                onPress={confirmDeleteItem}
-              >
-                <Text style={[styles.modalBtnText, { color: '#fff' }]}>Delete</Text>
-              </Pressable>
-            </View>
+      {items.length ? (
+        <View style={styles.controls}>
+          <View style={styles.search}>
+            <Feather name="search" size={scaleSize(16)} color={colors.textMuted} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search your finds"
+              placeholderTextColor={colors.placeholder}
+              style={styles.searchInput}
+              keyboardAppearance="dark"
+              returnKeyType="search"
+              clearButtonMode="while-editing"
+              accessibilityLabel="Search inventory"
+            />
           </View>
+          <FlatList
+            horizontal
+            data={['all', ...STATUSES]}
+            keyExtractor={(s) => s}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filters}
+            renderItem={({ item: s }) => (
+              <Chip small label={s === 'all' ? 'All' : STATUS_LABELS[s]} count={counts[s] ?? 0} selected={filter === s} onPress={() => setFilter(s)} />
+            )}
+          />
         </View>
-      </Modal>
+      ) : null}
 
-      {/* Delete Lead Modal */}
-      <Modal
-        visible={showDeleteLeadModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowDeleteLeadModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { borderColor: 'rgba(255, 68, 68, 0.3)' }]}>
-            <View style={styles.deleteIconContainer}>
-              <Feather name="alert-triangle" size={scaleSize(32)} color="#ff4444" />
-            </View>
-            
-            <Text style={styles.modalTitle}>Remove Lead?</Text>
-            <Text style={styles.modalSubtitle}>
-              Are you sure you want to remove "{leadToDelete?.name}"? This cannot be undone.
-            </Text>
+      {error ? <View style={{ paddingHorizontal: GUTTER }}><Notice tone="error">{error}</Notice></View> : null}
 
-            <View style={styles.modalActionRow}>
-              <Pressable 
-                style={[styles.modalBtn, styles.modalCancelBtn]}
-                onPress={() => {
-                  setShowDeleteLeadModal(false);
-                  setLeadToDelete(null);
-                }}
-              >
-                <Text style={styles.modalBtnText}>Cancel</Text>
-              </Pressable>
-              
-              <Pressable 
-                style={[styles.modalBtn, styles.modalConfirmBtn]}
-                onPress={confirmDeleteLead}
-              >
-                <Text style={[styles.modalBtnText, { color: '#fff' }]}>Remove</Text>
-              </Pressable>
-            </View>
+      {loaded && !items.length ? (
+        <View style={styles.empty}>
+          <View style={styles.emptyIcon}>
+            <Feather name="box" size={scaleSize(30)} color={colors.gold} />
           </View>
+          <Text style={styles.emptyTitle}>Nothing here yet</Text>
+          <Text style={styles.emptyText}>Log your first find and it lands here, with what it's worth and where it is in the flip.</Text>
+          <Button title="Log a find" icon="camera" onPress={() => navigation.navigate('Log')} style={{ alignSelf: 'stretch' }} />
         </View>
-      </Modal>
+      ) : (
+        <FlatList
+          data={visible}
+          keyExtractor={(i) => i.id}
+          renderItem={renderItem}
+          contentContainerStyle={[styles.list, { paddingBottom: bottomInset + scaleSize(24) }]}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={loaded ? (
+            <Text style={styles.noMatch}>{query ? `Nothing matches "${query}".` : `No ${STATUS_LABELS[filter]?.toLowerCase() ?? ''} items.`}</Text>
+          ) : null}
+          initialNumToRender={12}
+        />
+      )}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  tabContainer: {
+  controls: { gap: scaleSize(12), marginBottom: scaleSize(8) },
+  search: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    alignItems: 'center',
+    gap: scaleSize(10),
     marginHorizontal: GUTTER,
+    paddingHorizontal: scaleSize(14),
     borderRadius: scaleSize(12),
-    padding: scaleSize(4),
-    marginBottom: scaleSize(20),
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: scaleSize(10),
-    alignItems: 'center',
-    borderRadius: scaleSize(10),
-  },
-  activeTab: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
-  },
-  tabText: {
-    color: 'rgba(255,255,255,0.4)',
-    fontFamily: 'Poppins-SemiBold',
-    fontSize: scaleFont(14),
-  },
-  activeTabText: {
-    color: '#FFD700',
-  },
-  statsHeader: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(255,215,0,0.05)',
-    marginHorizontal: GUTTER,
-    borderRadius: scaleSize(18),
-    padding: scaleSize(20),
-    marginBottom: scaleSize(20),
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255,215,0,0.1)',
+    borderColor: 'rgba(255,255,255,0.12)',
   },
-  summaryBox: {
-    flex: 1,
+  searchInput: { flex: 1, color: colors.text, fontFamily: fonts.regular, fontSize: scaleFont(15), paddingVertical: scaleSize(11), minHeight: 44 },
+  filters: { gap: scaleSize(8), paddingHorizontal: GUTTER },
+  list: { paddingHorizontal: GUTTER, paddingTop: scaleSize(4), gap: scaleSize(10) },
+  row: {
+    flexDirection: 'row',
     alignItems: 'center',
-  },
-  summaryLabel: {
-    color: 'rgba(255,255,255,0.5)',
-    fontSize: scaleFont(12),
-    fontFamily: 'Poppins-Regular',
-    marginBottom: scaleSize(4),
-  },
-  summaryValue: {
-    color: '#fff',
-    fontSize: scaleFont(20),
-    fontFamily: 'Poppins-SemiBold',
-  },
-  summaryDivider: {
-    width: 1,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    marginHorizontal: scaleSize(10),
-  },
-  listContent: {
-    paddingHorizontal: GUTTER,
-    paddingBottom: scaleSize(32),
-  },
-  card: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderRadius: scaleSize(18),
-    padding: scaleSize(16),
-    marginBottom: scaleSize(16),
-    borderLeftWidth: 4,
-    borderLeftColor: 'transparent',
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: scaleSize(16),
-  },
-  cardTitleContainer: {
-    flex: 1,
-    marginRight: scaleSize(12),
-  },
-  itemName: {
-    color: '#fff',
-    fontSize: scaleFont(16),
-    fontFamily: 'Poppins-SemiBold',
-  },
-  itemCategory: {
-    color: 'rgba(255,255,255,0.4)',
-    fontSize: scaleFont(12),
-    fontFamily: 'Poppins-Regular',
-    marginTop: scaleSize(2),
-  },
-  statusBadge: {
-    paddingHorizontal: scaleSize(10),
-    paddingVertical: scaleSize(4),
-    borderRadius: scaleSize(8),
-  },
-  statusText: {
-    fontSize: scaleFont(11),
-    fontFamily: 'Poppins-SemiBold',
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.05)',
-    paddingTop: scaleSize(12),
-  },
-  statBox: {
-    alignItems: 'flex-start',
-  },
-  statLabel: {
-    color: 'rgba(255,255,255,0.3)',
-    fontSize: scaleFont(10),
-    fontFamily: 'Poppins-Regular',
-    marginBottom: scaleSize(2),
-  },
-  statValue: {
-    color: '#fff',
-    fontSize: scaleFont(14),
-    fontFamily: 'Poppins-SemiBold',
-  },
-  deleteLeadBtn: {
-    padding: scaleSize(4),
-  },
-  actionRow: {
-    flexDirection: 'row',
     gap: scaleSize(12),
-  },
-  leadActionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    padding: scaleSize(12),
+    borderRadius: scaleSize(16),
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: '#FFD700',
-    paddingVertical: scaleSize(10),
-    borderRadius: scaleSize(10),
-    gap: scaleSize(8),
+    borderColor: colors.line,
   },
-  leadActionText: {
-    color: '#FFD700',
-    fontFamily: 'Poppins-SemiBold',
-    fontSize: scaleFont(13),
-  },
-  emptyContainer: {
-    paddingTop: scaleSize(60),
+  rowBody: { flex: 1, gap: scaleSize(3) },
+  rowName: { color: colors.text, fontFamily: fonts.bold, fontSize: scaleFont(15) },
+  rowMeta: { flexDirection: 'row', alignItems: 'center', gap: scaleSize(6) },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  rowStatus: { fontFamily: fonts.bold, fontSize: scaleFont(12) },
+  rowDate: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: scaleFont(12) },
+  rowRight: { alignItems: 'flex-end' },
+  rowProfit: { fontFamily: fonts.bold, fontSize: scaleFont(16), fontVariant: ['tabular-nums'] },
+  rowProfitLabel: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: scaleFont(11) },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: GUTTER * 1.5, gap: scaleSize(12), paddingBottom: scaleSize(60) },
+  emptyIcon: {
+    width: scaleSize(68),
+    height: scaleSize(68),
+    borderRadius: scaleSize(20),
+    backgroundColor: colors.raised,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: scaleSize(40),
+    marginBottom: scaleSize(6),
   },
-  emptyText: {
-    color: 'rgba(255,255,255,0.4)',
-    fontFamily: 'Poppins-Regular',
-    fontSize: scaleFont(15),
-    marginTop: scaleSize(16),
-    textAlign: 'center',
-    lineHeight: scaleSize(22),
-  },
-  emptyBtn: {
-    marginTop: scaleSize(24),
-    backgroundColor: '#FFD700',
-    paddingHorizontal: scaleSize(24),
-    paddingVertical: scaleSize(12),
-    borderRadius: scaleSize(12),
-  },
-  emptyBtnText: {
-    color: '#001f3f',
-    fontFamily: 'Poppins-SemiBold',
-    fontSize: scaleFont(14),
-  },
-  disclosureContainer: {
-    paddingBottom: scaleSize(12),
-    paddingTop: scaleSize(4),
-  },
-  disclosureText: {
-    color: 'rgba(255,255,255,0.3)',
-    fontSize: scaleFont(11),
-    fontFamily: 'Poppins-Regular',
-    fontStyle: 'italic',
-    textAlign: 'center',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.85)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: scaleSize(24),
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: getResponsiveValue(scaleSize(320), scaleSize(360), scaleSize(400)),
-    backgroundColor: '#001a35',
-    borderRadius: scaleSize(24),
-    padding: scaleSize(24),
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 215, 0, 0.2)',
-  },
-  deleteIconContainer: {
-    width: scaleSize(64),
-    height: scaleSize(64),
-    borderRadius: scaleSize(32),
-    backgroundColor: 'rgba(255, 68, 68, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: scaleSize(20),
-  },
-  modalTitle: {
-    fontSize: scaleFont(22),
-    fontFamily: 'Poppins-SemiBold',
-    color: '#fff',
-    marginBottom: scaleSize(12),
-    textAlign: 'center',
-  },
-  modalSubtitle: {
-    fontSize: scaleFont(14),
-    fontFamily: 'Poppins-Regular',
-    color: 'rgba(255, 255, 255, 0.6)',
-    textAlign: 'center',
-    lineHeight: scaleSize(20),
-    marginBottom: scaleSize(32),
-  },
-  modalActionRow: {
-    flexDirection: 'row',
-    gap: scaleSize(12),
-    width: '100%',
-  },
-  modalBtn: {
-    flex: 1,
-    paddingVertical: scaleSize(14),
-    borderRadius: scaleSize(12),
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalCancelBtn: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  modalConfirmBtn: {
-    backgroundColor: '#ff4444',
-  },
-  modalBtnText: {
-    fontSize: scaleFont(14),
-    fontFamily: 'Poppins-SemiBold',
-    color: 'rgba(255, 255, 255, 0.8)',
-  },
+  emptyTitle: { color: colors.text, fontFamily: fonts.bold, fontSize: scaleFont(20) },
+  emptyText: { color: colors.textSecondary, fontFamily: fonts.regular, fontSize: scaleFont(14), lineHeight: scaleFont(21), textAlign: 'center', marginBottom: scaleSize(8) },
+  noMatch: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: scaleFont(14), textAlign: 'center', marginTop: scaleSize(40) },
 });

@@ -1,278 +1,196 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-
-  FlatList,
-  Linking,
-  ActivityIndicator,
-} from 'react-native';
+import { View, Text, StyleSheet, Pressable, FlatList, Linking, ActivityIndicator } from 'react-native';
 import * as Location from 'expo-location';
 import { Feather } from '@expo/vector-icons';
-import Screen, { ScreenHeader, GUTTER, useBottomInset } from '../components/Screen';
 import { useFocusEffect } from '@react-navigation/native';
-
 import { SUPABASE_FUNCTIONS_URL, APP_SHARED_SECRET } from '@env';
-import {
-  saveSavedSpot,
-  getSavedSpots,
-  removeSavedSpot,
-  saveSearchCache,
-  getSearchCache
-} from '../utils/logManager';
-import { placesRateLimiter } from '../utils/rateLimiter';
+import Screen, { ScreenHeader, GUTTER, useBottomInset } from '../components/Screen';
+import { Button, Notice } from '../components/ui';
+import { colors, fonts } from '../constants/theme';
+import { saveSavedSpot, getSavedSpots, removeSavedSpot, saveSearchCache, getSearchCache } from '../utils/logManager';
 import { getDeviceId } from '../utils/deviceId';
 import { scaleFont, scaleSize } from '../utils/responsive';
 
 const PLACES_API_URL = `${SUPABASE_FUNCTIONS_URL}/places-proxy`;
+const TIMEOUT_MS = 20000;
+
+const toRad = (deg) => deg * (Math.PI / 180);
+const distanceKm = (lat1, lon1, lat2, lon2) => {
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+const ago = (ts) => {
+  const mins = Math.round((Date.now() - ts) / 60000);
+  if (mins < 2) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  return `${Math.round(mins / 60)} h ago`;
+};
 
 export default function FindScreen({ navigation }) {
   const bottomInset = useBottomInset();
-  const [permissionStatus, setPermissionStatus] = useState(null);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState([]);
-  const [expandedIds, setExpandedIds] = useState(new Set());
+  const [scannedAt, setScannedAt] = useState(null);
+  const [expandedId, setExpandedId] = useState(null);
   const [interested, setInterested] = useState({});
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(null);
+  const [denied, setDenied] = useState(false);
 
-  // Load initial data
-  useEffect(() => {
-    requestPermission();
-    loadCachedData();
+  const loadSavedSpots = useCallback(async () => {
+    const saved = await getSavedSpots();
+    setInterested(Object.fromEntries(saved.map((s) => [s.id, true])));
   }, []);
 
-  // Refresh "Interested" state when screen comes into focus
-  useFocusEffect(
-    useCallback(() => {
-      loadSavedSpots();
-    }, [])
-  );
+  useFocusEffect(useCallback(() => {
+    loadSavedSpots();
+  }, [loadSavedSpots]));
 
-  const loadCachedData = async () => {
-    const cached = await getSearchCache();
-    if (cached) {
-      setResults(cached);
+  const scanArea = useCallback(async () => {
+    setMessage(null);
+    const { status } = await Location.requestForegroundPermissionsAsync().catch(() => ({ status: 'denied' }));
+    if (status !== 'granted') {
+      setDenied(true);
+      return;
     }
-    await loadSavedSpots();
-  };
-
-  const loadSavedSpots = async () => {
-    const saved = await getSavedSpots();
-    const interestedMap = {};
-    saved.forEach(spot => {
-      interestedMap[spot.id] = true;
-    });
-    setInterested(interestedMap);
-  };
-
-  const requestPermission = async () => {
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      setPermissionStatus(status);
-    } catch (e) {
-      setPermissionStatus('denied');
-    }
-  };
-
-  const toggleExpand = (id) => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleInterested = async (item) => {
-    const isCurrentlyInterested = interested[item.id];
-    
-    if (isCurrentlyInterested) {
-      await removeSavedSpot(item.id);
-    } else {
-      await saveSavedSpot(item);
-    }
-
-    setInterested((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
-  };
-
-  const openInMaps = (lat, lng) => {
-    const url = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
-    Linking.openURL(url);
-  };
-
-  const scanArea = async () => {
-    if (permissionStatus !== 'granted') {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      setPermissionStatus(status);
-      if (status !== 'granted') {
-        setMessage('Location permission denied.');
-        return;
-      }
-    }
-
+    setDenied(false);
     setLoading(true);
-    setMessage('');
 
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      const loc = await Location.getCurrentPositionAsync({});
+      // Location has no timeout of its own and can wait forever indoors.
+      const loc = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low }),
+        new Promise((_, reject) => controller.signal.addEventListener('abort', () => reject(Object.assign(new Error('timeout'), { name: 'AbortError' })))),
+      ]);
       const { latitude, longitude } = loc.coords;
-
-      // Rate limiting: soft client-side throttle (the real cap lives server-side)
-      if (!placesRateLimiter.canMakeRequest()) {
-        const waitTime = placesRateLimiter.getTimeUntilNextRequest();
-        if (waitTime > 0) {
-          throw new Error(`Please wait ${Math.ceil(waitTime / 1000)} seconds before scanning again.`);
-        }
-      }
-
-      placesRateLimiter.recordRequest();
       const deviceId = await getDeviceId();
 
-      // Add timeout to prevent hanging requests
-      const PLACES_API_TIMEOUT_MS = 30000; // 30 seconds
-      const timeoutPromise = new Promise((_, reject) => {
-        setTimeout(() => {
-          reject(new Error('Request timeout - please check your connection'));
-        }, PLACES_API_TIMEOUT_MS);
-      });
-
-      const fetchPromise = fetch(PLACES_API_URL, {
+      const resp = await fetch(PLACES_API_URL, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-app-secret': APP_SHARED_SECRET,
-        },
+        headers: { 'Content-Type': 'application/json', 'x-app-secret': APP_SHARED_SECRET },
         body: JSON.stringify({ deviceId, latitude, longitude }),
+        signal: controller.signal,
       });
-      const resp = await Promise.race([fetchPromise, timeoutPromise]);
-      const data = await resp.json();
+      const data = await resp.json().catch(() => ({}));
 
       if (data.status === 'OVER_LIMIT') {
-        setMessage(data.message || "You've hit today's scan limit — try again tomorrow.");
+        setMessage(data.message || "You've hit today's scan limit. Try again tomorrow.");
         return;
       }
-
+      if (data.status === 'ZERO_RESULTS') {
+        setResults([]);
+        setMessage('No thrift stores or sales found within about 12 miles.');
+        return;
+      }
       if (data.status !== 'OK') {
-        if (__DEV__) {
-          console.log('Places API Error:', data.status, data.error_message);
-        }
-        setMessage(`Google Places Error: ${data.status}`);
+        setMessage("Couldn't search right now. Try again in a minute.");
         return;
       }
 
-      // Helper to calculate distance in km
-      const calculateDistance = (lat1, lon1, lat2, lon2) => {
-        const R = 6371; // Radius of the earth in km
-        const dLat = deg2rad(lat2 - lat1);
-        const dLon = deg2rad(lon2 - lon1);
-        const a =
-          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-          Math.cos(deg2rad(lat1)) * Math.cos(deg2rad(lat2)) *
-          Math.sin(dLon / 2) * Math.sin(dLon / 2);
-        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        return R * c; // Distance in km
-      };
-
-      const deg2rad = (deg) => deg * (Math.PI / 180);
-
-      const places = (data.results || []).map((p) => {
-        const dist = calculateDistance(
-          latitude,
-          longitude,
-          p.geometry?.location?.lat,
-          p.geometry?.location?.lng
-        );
-        return {
+      const places = (data.results || [])
+        .filter((p) => p.business_status !== 'CLOSED_PERMANENTLY')
+        .map((p) => ({
           id: p.place_id,
           name: p.name,
           address: p.vicinity,
           lat: p.geometry?.location?.lat,
           lng: p.geometry?.location?.lng,
-          distance: dist,
-        };
-      });
+          rating: p.rating,
+          ratings: p.user_ratings_total,
+          openNow: p.open_now ?? p.opening_hours?.open_now,
+          distance: distanceKm(latitude, longitude, p.geometry?.location?.lat, p.geometry?.location?.lng),
+        }))
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 15);
 
-      // Sort by distance
-      places.sort((a, b) => a.distance - b.distance);
-
-      const finalResults = places.slice(0, 15);
-      setResults(finalResults);
-      await saveSearchCache(finalResults);
-
-      if (finalResults.length === 0) {
-        setMessage('Nothing found nearby. Try scanning again later.');
-      }
+      setResults(places);
+      setScannedAt(Date.now());
+      await saveSearchCache(places);
     } catch (e) {
-      if (__DEV__) {
-        console.log('API fetch failed:', e.message);
-      }
-      // Provide user-friendly error message
-      let errorMessage = 'Failed to fetch spots.';
-      if (e.message && e.message.includes('timeout')) {
-        errorMessage = 'Request timed out. Please check your connection and try again.';
-      } else if (e.message && (e.message.includes('network') || e.message.includes('fetch'))) {
-        errorMessage = 'Network error. Please check your connection and try again.';
-      }
-      setMessage(errorMessage);
+      setMessage(e?.name === 'AbortError'
+        ? 'That took too long. Check your signal and try again.'
+        : "Couldn't search right now. Check your connection.");
     } finally {
+      clearTimeout(timer);
       setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      const cache = await getSearchCache();
+      if (cache?.results?.length) {
+        setResults(cache.results);
+        setScannedAt(cache.timestamp);
+        return;
+      }
+      const { status } = await Location.getForegroundPermissionsAsync().catch(() => ({ status: 'undetermined' }));
+      if (status === 'granted' || status === 'undetermined') scanArea();
+      else setDenied(true);
+    })();
+  }, [scanArea]);
+
+  const toggleInterested = async (spot) => {
+    try {
+      if (interested[spot.id]) await removeSavedSpot(spot.id);
+      else await saveSavedSpot(spot);
+      setInterested((prev) => ({ ...prev, [spot.id]: !prev[spot.id] }));
+    } catch {
+      setMessage("Couldn't save that spot.");
     }
   };
 
-  const renderItem = ({ item }) => {
-    const expanded = expandedIds.has(item.id);
-    const distMiles = (item.distance * 0.621371).toFixed(1);
+  const openInMaps = (spot) => {
+    const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(spot.name)}&query_place_id=${spot.id}`;
+    Linking.openURL(url).catch(() => {});
+  };
 
+  const renderItem = ({ item }) => {
+    const expanded = expandedId === item.id;
+    const miles = (item.distance * 0.621371).toFixed(1);
     return (
       <Pressable
-        onPress={() => toggleExpand(item.id)}
-        style={({ pressed }) => [
-          styles.card,
-          expanded && styles.cardExpanded,
-          pressed && { opacity: 0.9 },
-        ]}
+        onPress={() => setExpandedId(expanded ? null : item.id)}
+        style={({ pressed }) => [styles.card, expanded && styles.cardExpanded, pressed && { opacity: 0.9 }]}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        accessibilityLabel={`${item.name}, ${miles} miles away`}
       >
         <View style={styles.cardHeader}>
-          <View style={styles.cardIconContainer}>
-            <Feather name="map-pin" size={scaleSize(18)} color="#FFD700" />
+          <View style={styles.cardIcon}>
+            <Feather name={interested[item.id] ? 'bookmark' : 'map-pin'} size={scaleSize(17)} color={interested[item.id] ? colors.gold : colors.blue} />
           </View>
-          <View style={styles.cardTitleContainer}>
+          <View style={{ flex: 1 }}>
             <Text style={styles.cardTitle} numberOfLines={2}>{item.name}</Text>
-            <Text style={styles.distanceText}>{distMiles} miles away</Text>
+            <Text style={styles.meta}>
+              {miles} mi
+              {item.rating ? ` · ${item.rating.toFixed(1)}★ (${item.ratings ?? 0})` : ''}
+              {item.openNow == null ? '' : ' · '}
+              {item.openNow === true ? <Text style={{ color: colors.green }}>Open now</Text> : item.openNow === false ? 'Closed now' : ''}
+            </Text>
           </View>
-          <Feather 
-            name={expanded ? "chevron-up" : "chevron-down"} 
-            size={scaleSize(20)} 
-            color="rgba(255,255,255,0.4)" 
-          />
+          <Feather name={expanded ? 'chevron-up' : 'chevron-down'} size={scaleSize(20)} color={colors.textMuted} />
         </View>
-        
+
         {expanded && (
           <View style={styles.cardBody}>
-            <View style={styles.divider} />
             <Text style={styles.address}>{item.address}</Text>
-            
-            <View style={styles.actionRow}>
-              <Pressable onPress={() => openInMaps(item.lat, item.lng)} style={styles.mapLink}>
-                <Feather name="navigation" size={scaleSize(14)} color="#001f3f" />
-                <Text style={styles.mapLinkText}>Open Maps</Text>
+            <View style={styles.actions}>
+              <Pressable onPress={() => openInMaps(item)} style={[styles.action, styles.actionPrimary]} accessibilityRole="button">
+                <Feather name="navigation" size={scaleSize(14)} color={colors.navy} />
+                <Text style={[styles.actionText, { color: colors.navy }]}>Directions</Text>
               </Pressable>
-              
-              <Pressable
-                onPress={() => toggleInterested(item)}
-                style={[styles.interested, interested[item.id] && styles.interestedActive]}
-              >
-                <Feather
-                  name={interested[item.id] ? 'check-square' : 'square'}
-                  size={scaleSize(16)}
-                  color={interested[item.id] ? '#001f3f' : '#FFD700'}
-                  style={{ marginRight: scaleSize(6) }}
-                />
-                <Text style={[styles.interestedText, interested[item.id] && styles.interestedTextActive]}>
-                  Interested
-                </Text>
+              <Pressable onPress={() => toggleInterested(item)} style={styles.action} accessibilityRole="button" accessibilityState={{ selected: !!interested[item.id] }}>
+                <Feather name="bookmark" size={scaleSize(14)} color={colors.gold} />
+                <Text style={styles.actionText}>{interested[item.id] ? 'Saved' : 'Save'}</Text>
+              </Pressable>
+              <Pressable onPress={() => navigation.navigate('Log', { fromSpot: item.name })} style={styles.action} accessibilityRole="button">
+                <Feather name="camera" size={scaleSize(14)} color={colors.gold} />
+                <Text style={styles.actionText}>Log here</Text>
               </Pressable>
             </View>
           </View>
@@ -284,45 +202,53 @@ export default function FindScreen({ navigation }) {
   return (
     <Screen scroll>
       <ScreenHeader
-        title="Flip Spots"
-        subtitle="Searches within a 25min drive"
+        title="Flip spots"
+        subtitle={scannedAt ? `Within about 12 miles · ${ago(scannedAt)}` : 'Within about 12 miles'}
         onBack={() => navigation.goBack()}
         right={
           <Pressable
             onPress={scanArea}
-            style={({ pressed }) => [
-              styles.scanBtn,
-              loading && styles.scanBtnDisabled,
-              pressed && { opacity: 0.8 }
-            ]}
             disabled={loading}
+            hitSlop={10}
+            style={({ pressed }) => [loading && { opacity: 0.4 }, pressed && { opacity: 0.7 }]}
+            accessibilityRole="button"
+            accessibilityLabel="Search again"
           >
-            <Feather name="refresh-cw" size={scaleSize(16)} color="#001f3f" />
+            <Feather name="refresh-cw" size={scaleSize(19)} color={colors.gold} />
           </Pressable>
         }
       />
 
-      {loading && (
-        <View style={styles.loaderContainer}>
-          <ActivityIndicator size="large" color="#FFD700" />
-          <Text style={styles.loaderText}>Scanning area for gems...</Text>
-        </View>
-      )}
+      {message && results.length ? <View style={styles.inlineNotice}><Notice tone="warn">{message}</Notice></View> : null}
 
-      {!loading && results.length === 0 && message !== '' && (
-        <View style={styles.emptyContainer}>
-          <Feather name="search" size={scaleSize(48)} color="rgba(255,255,255,0.1)" />
-          <Text style={styles.message}>{message}</Text>
+      {loading && !results.length ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={colors.gold} />
+          <Text style={styles.centerText}>Looking for thrift stores and sales nearby...</Text>
         </View>
-      )}
-
-      {!loading && results.length > 0 && (
+      ) : denied && !results.length ? (
+        <View style={styles.center}>
+          <Feather name="map-pin" size={scaleSize(40)} color={colors.goldLine} />
+          <Text style={styles.centerTitle}>Location is off</Text>
+          <Text style={styles.centerText}>FlipHQ uses your location only to find spots near you. It isn't saved.</Text>
+          <Button title="Open Settings" variant="secondary" onPress={() => Linking.openSettings()} />
+        </View>
+      ) : !results.length ? (
+        <View style={styles.center}>
+          <Feather name="search" size={scaleSize(40)} color={colors.goldLine} />
+          <Text style={styles.centerText}>{message || 'Find thrift stores, flea markets and estate sales near you.'}</Text>
+          <Button title="Search nearby" icon="map-pin" onPress={scanArea} />
+        </View>
+      ) : (
         <FlatList
           data={results}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
-          contentContainerStyle={[styles.listContent, { paddingBottom: bottomInset + scaleSize(24) }]}
+          refreshing={loading}
+          onRefresh={scanArea}
+          contentContainerStyle={[styles.list, { paddingBottom: bottomInset + scaleSize(24) }]}
           showsVerticalScrollIndicator={false}
+          ListFooterComponent={<Text style={styles.attribution}>Places data powered by Google</Text>}
         />
       )}
     </Screen>
@@ -330,145 +256,45 @@ export default function FindScreen({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  scanBtn: {
-    width: scaleSize(40),
-    height: scaleSize(40),
-    borderRadius: scaleSize(20),
-    backgroundColor: '#FFD700',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#FFD700',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 4,
-  },
-  scanBtnDisabled: {
-    opacity: 0.5,
-  },
-  listContent: {
-    paddingHorizontal: GUTTER,
-    paddingTop: scaleSize(4),
-    paddingBottom: scaleSize(32),
-  },
-  loaderContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loaderText: {
-    color: '#ccc',
-    fontFamily: 'Poppins-Regular',
-    fontSize: scaleFont(15),
-    marginTop: scaleSize(16),
-  },
-  emptyContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: scaleSize(40),
-  },
-  message: {
-    color: 'rgba(255,255,255,0.6)',
-    fontFamily: 'Poppins-Regular',
-    fontSize: scaleFont(15),
-    marginTop: scaleSize(16),
-    textAlign: 'center',
-    lineHeight: scaleSize(22),
-  },
+  inlineNotice: { paddingHorizontal: GUTTER, marginBottom: scaleSize(10) },
+  list: { paddingHorizontal: GUTTER, paddingTop: scaleSize(4), gap: scaleSize(12) },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: scaleSize(36), gap: scaleSize(14), paddingBottom: scaleSize(60) },
+  centerTitle: { color: colors.text, fontFamily: fonts.bold, fontSize: scaleFont(18) },
+  centerText: { color: colors.textSecondary, fontFamily: fonts.regular, fontSize: scaleFont(14.5), lineHeight: scaleFont(22), textAlign: 'center' },
   card: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: colors.card,
     borderRadius: scaleSize(18),
-    padding: scaleSize(16),
-    marginBottom: scaleSize(16),
+    padding: scaleSize(14),
     borderWidth: 1,
-    borderColor: 'rgba(255,215,0,0.15)',
+    borderColor: colors.line,
   },
-  cardExpanded: {
-    borderColor: 'rgba(255,215,0,0.4)',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  cardIconContainer: {
-    width: scaleSize(40),
-    height: scaleSize(40),
-    borderRadius: scaleSize(20),
-    backgroundColor: 'rgba(255,215,0,0.1)',
+  cardExpanded: { borderColor: colors.goldLine, backgroundColor: colors.cardStrong },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: scaleSize(12) },
+  cardIcon: {
+    width: scaleSize(38),
+    height: scaleSize(38),
+    borderRadius: scaleSize(12),
+    backgroundColor: colors.raised,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: scaleSize(12),
   },
-  cardTitleContainer: {
-    flex: 1,
-  },
-  cardTitle: {
-    color: '#fff',
-    fontSize: scaleFont(16),
-    fontFamily: 'Poppins-SemiBold',
-  },
-  distanceText: {
-    color: 'rgba(255,255,255,0.4)',
-    fontSize: scaleFont(12),
-    fontFamily: 'Poppins-Regular',
-    marginTop: scaleSize(2),
-  },
-  cardBody: {
-    marginTop: scaleSize(16),
-  },
-  divider: {
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    marginBottom: scaleSize(16),
-  },
-  address: {
-    color: '#ccc',
-    fontFamily: 'Poppins-Regular',
-    fontSize: scaleFont(14),
-    lineHeight: scaleSize(20),
-    marginBottom: scaleSize(16),
-  },
-  actionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: scaleSize(12),
-  },
-  mapLink: {
+  cardTitle: { color: colors.text, fontSize: scaleFont(15.5), fontFamily: fonts.bold },
+  meta: { color: colors.textMuted, fontSize: scaleFont(12.5), fontFamily: fonts.regular, marginTop: scaleSize(2) },
+  cardBody: { marginTop: scaleSize(12), paddingTop: scaleSize(12), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.16)' },
+  address: { color: colors.textSecondary, fontFamily: fonts.regular, fontSize: scaleFont(14), lineHeight: scaleFont(20), marginBottom: scaleSize(12) },
+  actions: { flexDirection: 'row', gap: scaleSize(8) },
+  action: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFD700',
-    paddingVertical: scaleSize(10),
-    borderRadius: scaleSize(10),
-  },
-  mapLinkText: {
-    color: '#001f3f',
-    fontFamily: 'Poppins-SemiBold',
-    fontSize: scaleFont(13),
-    marginLeft: scaleSize(6),
-  },
-  interested: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    gap: scaleSize(6),
+    minHeight: 42,
+    borderRadius: scaleSize(11),
     borderWidth: 1,
-    borderColor: '#FFD700',
-    paddingVertical: scaleSize(10),
-    borderRadius: scaleSize(10),
+    borderColor: colors.goldLine,
   },
-  interestedActive: {
-    backgroundColor: '#FFD700',
-  },
-  interestedText: {
-    color: '#FFD700',
-    fontFamily: 'Poppins-SemiBold',
-    fontSize: scaleFont(13),
-  },
-  interestedTextActive: {
-    color: '#001f3f',
-  },
+  actionPrimary: { backgroundColor: colors.gold, borderColor: colors.gold },
+  actionText: { color: colors.gold, fontFamily: fonts.bold, fontSize: scaleFont(13) },
+  attribution: { color: colors.textMuted, fontFamily: fonts.regular, fontSize: scaleFont(11.5), textAlign: 'center', marginTop: scaleSize(8) },
 });
